@@ -1,0 +1,8 @@
+{
+  "name": "Broadcast Ad QC",
+  "description": "Broadcast Advertisement Quality Control Management System for validating Daily TV Monitoring Excel reports against a persistent Master dataset.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

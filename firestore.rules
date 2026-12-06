@@ -1,0 +1,284 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMasterMeta(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'datasetVersion', 'filename', 'fileHash', 'fileSizeBytes',
+          'sheetName', 'totalRecords', 'uniqueAdCount', 'uniqueBrandCount',
+          'chunkCount', 'fileChunkCount', 'adTypeDistribution', 'uploadedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'datasetVersion', 'filename', 'fileHash', 'fileSizeBytes',
+          'sheetName', 'totalRecords', 'uniqueAdCount', 'uniqueBrandCount',
+          'chunkCount', 'fileChunkCount', 'adTypeDistribution', 'uploadedAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.datasetVersion is string
+        && data.datasetVersion.size() >= 1
+        && data.datasetVersion.size() <= 64
+        && data.datasetVersion.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.filename is string
+        && data.filename.size() >= 1
+        && data.filename.size() <= 255
+        && data.fileHash is string
+        && data.fileHash.size() >= 1
+        && data.fileHash.size() <= 128
+        && data.fileHash.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.fileSizeBytes is number
+        && data.fileSizeBytes >= 0
+        && data.fileSizeBytes <= 104857600
+        && data.sheetName is string
+        && data.sheetName.size() >= 1
+        && data.sheetName.size() <= 128
+        && data.totalRecords is number
+        && data.totalRecords >= 0
+        && data.totalRecords <= 500000
+        && data.uniqueAdCount is number
+        && data.uniqueAdCount >= 0
+        && data.uniqueAdCount <= 500000
+        && data.uniqueBrandCount is number
+        && data.uniqueBrandCount >= 0
+        && data.uniqueBrandCount <= 100000
+        && data.chunkCount is number
+        && data.chunkCount >= 0
+        && data.chunkCount <= 5000
+        && data.fileChunkCount is number
+        && data.fileChunkCount >= 0
+        && data.fileChunkCount <= 500
+        && data.adTypeDistribution is map
+        && data.adTypeDistribution.size() <= 50
+        && data.uploadedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMasterChunk(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'datasetVersion', 'chunkIndex', 'recordCount', 'records', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'datasetVersion', 'chunkIndex', 'recordCount', 'records', 'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.datasetVersion is string
+        && data.datasetVersion.size() >= 1
+        && data.datasetVersion.size() <= 64
+        && data.datasetVersion.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.chunkIndex is number
+        && data.chunkIndex >= 0
+        && data.chunkIndex <= 5000
+        && data.recordCount is number
+        && data.recordCount >= 1
+        && data.recordCount <= 450
+        && data.records is list
+        && data.records.size() >= 1
+        && data.records.size() <= 450
+        && data.records[0] is map
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMasterFileChunk(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'datasetVersion', 'chunkIndex', 'dataBase64', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'datasetVersion', 'chunkIndex', 'dataBase64', 'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.datasetVersion is string
+        && data.datasetVersion.size() >= 1
+        && data.datasetVersion.size() <= 64
+        && data.datasetVersion.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.chunkIndex is number
+        && data.chunkIndex >= 0
+        && data.chunkIndex <= 500
+        && data.dataBase64 is string
+        && data.dataBase64.size() >= 1
+        && data.dataBase64.size() <= 700000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQcSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'singleAppearanceThreshold', 'lowQuantityThreshold',
+          'nonTvcDurationToleranceSec', 'duplicateToleranceSec', 'matchingMode',
+          'fuzzySensitivity', 'severityOverrides', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'singleAppearanceThreshold', 'lowQuantityThreshold',
+          'nonTvcDurationToleranceSec', 'duplicateToleranceSec', 'matchingMode',
+          'fuzzySensitivity', 'severityOverrides', 'programConfig', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.singleAppearanceThreshold is number
+        && data.singleAppearanceThreshold >= 1
+        && data.singleAppearanceThreshold <= 20
+        && data.lowQuantityThreshold is number
+        && data.lowQuantityThreshold >= 1
+        && data.lowQuantityThreshold <= 50
+        && data.nonTvcDurationToleranceSec is number
+        && data.nonTvcDurationToleranceSec >= 0
+        && data.nonTvcDurationToleranceSec <= 600
+        && data.duplicateToleranceSec is number
+        && data.duplicateToleranceSec >= 0
+        && data.duplicateToleranceSec <= 3600
+        && data.matchingMode is string
+        && data.matchingMode in ['strict_exact', 'strict_exact_case_sensitive']
+        && data.fuzzySensitivity is number
+        && data.fuzzySensitivity >= 50
+        && data.fuzzySensitivity <= 100
+        && data.severityOverrides is map
+        && data.severityOverrides.size() <= 20
+        && (!('programConfig' in data) || (data.programConfig is map && data.programConfig.size() <= 10))
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+
+      match /masterMeta/{metaId} {
+        allow get: if isValidId(userId) && isValidId(metaId) && isOwner(userId) && metaId == 'active';
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(metaId)
+          && metaId == 'active'
+          && isOwner(userId)
+          && isValidMasterMeta(incoming(), userId)
+          && incoming().uploadedAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(metaId)
+          && metaId == 'active'
+          && isOwner(userId)
+          && isValidMasterMeta(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().uploadedAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'datasetVersion', 'filename', 'fileHash', 'fileSizeBytes',
+            'sheetName', 'totalRecords', 'uniqueAdCount', 'uniqueBrandCount',
+            'chunkCount', 'fileChunkCount', 'adTypeDistribution', 'uploadedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(metaId) && isOwner(userId) && metaId == 'active';
+      }
+
+      match /masterChunks/{chunkId} {
+        allow get: if isValidId(userId) && isValidId(chunkId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(chunkId)
+          && isOwner(userId)
+          && isValidMasterChunk(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(chunkId) && isOwner(userId);
+      }
+
+      match /masterFileChunks/{chunkId} {
+        allow get: if isValidId(userId) && isValidId(chunkId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(chunkId)
+          && isOwner(userId)
+          && isValidMasterFileChunk(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(chunkId) && isOwner(userId);
+      }
+
+      match /settings/{settingId} {
+        allow get: if isValidId(userId) && isValidId(settingId) && isOwner(userId) && settingId == 'qcConfig';
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(settingId)
+          && settingId == 'qcConfig'
+          && isOwner(userId)
+          && isValidQcSettings(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(settingId)
+          && settingId == 'qcConfig'
+          && isOwner(userId)
+          && isValidQcSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'singleAppearanceThreshold', 'lowQuantityThreshold',
+            'nonTvcDurationToleranceSec', 'duplicateToleranceSec',
+            'matchingMode', 'fuzzySensitivity', 'severityOverrides', 'programConfig', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(settingId) && isOwner(userId) && settingId == 'qcConfig';
+      }
+    }
+  }
+}

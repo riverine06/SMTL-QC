@@ -1,0 +1,251 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated analyst profile scoped to the user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "MasterMeta": {
+      "title": "MasterMeta",
+      "description": "Metadata and summary statistics for the currently active Master Advertisement Excel dataset.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "datasetVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "fileHash": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileSizeBytes": {
+          "type": "number"
+        },
+        "sheetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "totalRecords": {
+          "type": "number"
+        },
+        "uniqueAdCount": {
+          "type": "number"
+        },
+        "uniqueBrandCount": {
+          "type": "number"
+        },
+        "chunkCount": {
+          "type": "number"
+        },
+        "fileChunkCount": {
+          "type": "number"
+        },
+        "adTypeDistribution": {
+          "type": "object"
+        },
+        "uploadedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "datasetVersion",
+        "filename",
+        "fileHash",
+        "fileSizeBytes",
+        "sheetName",
+        "totalRecords",
+        "uniqueAdCount",
+        "uniqueBrandCount",
+        "chunkCount",
+        "fileChunkCount",
+        "adTypeDistribution",
+        "uploadedAt",
+        "updatedAt"
+      ]
+    },
+    "MasterChunk": {
+      "title": "MasterChunk",
+      "description": "Batch chunk of normalized Master Advertisement records for the active dataset.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "datasetVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number"
+        },
+        "recordCount": {
+          "type": "number"
+        },
+        "records": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "datasetVersion", "chunkIndex", "recordCount", "records", "createdAt"]
+    },
+    "MasterFileChunk": {
+      "title": "MasterFileChunk",
+      "description": "Base64-encoded binary slice of the original active Master Excel file.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "datasetVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number"
+        },
+        "dataBase64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 700000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "datasetVersion", "chunkIndex", "dataBase64", "createdAt"]
+    },
+    "QcSettings": {
+      "title": "QcSettings",
+      "description": "Persistent QC validation thresholds, tolerances, and severity overrides.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "singleAppearanceThreshold": {
+          "type": "number"
+        },
+        "lowQuantityThreshold": {
+          "type": "number"
+        },
+        "nonTvcDurationToleranceSec": {
+          "type": "number"
+        },
+        "duplicateToleranceSec": {
+          "type": "number"
+        },
+        "matchingMode": {
+          "type": "string",
+          "enum": ["strict_exact", "strict_exact_case_sensitive"]
+        },
+        "fuzzySensitivity": {
+          "type": "number"
+        },
+        "severityOverrides": {
+          "type": "object"
+        },
+        "programConfig": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "singleAppearanceThreshold",
+        "lowQuantityThreshold",
+        "nonTvcDurationToleranceSec",
+        "duplicateToleranceSec",
+        "matchingMode",
+        "fuzzySensitivity",
+        "severityOverrides",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile document owned by the authenticated user."
+    },
+    "/users/{userId}/masterMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/MasterMeta" },
+      "description": "Active Master Excel dataset metadata document."
+    },
+    "/users/{userId}/masterChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MasterChunk" },
+      "description": "Normalized Master Advertisement record chunks."
+    },
+    "/users/{userId}/masterFileChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MasterFileChunk" },
+      "description": "Base64 chunks of the original Master Excel file."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/QcSettings" },
+      "description": "User QC thresholds, tolerances, and severity configuration."
+    }
+  }
+}
