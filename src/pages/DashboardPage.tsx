@@ -146,10 +146,11 @@ export function DashboardPage() {
     await executeDailyQc(nextQueued, false);
   };
 
-  const jumpToCategory = (category: string) => {
+  const jumpToCategories = (categories: QcIssueCategory[]) => {
     setFindingsFilters({
       ...findingsFilters,
-      issueCategories: [category as QcIssueCategory],
+      issueCategories: categories,
+      onlyWithSimilarMatch: false,
     });
     navigate('/qc-findings');
   };
@@ -160,18 +161,53 @@ export function DashboardPage() {
     0
   );
 
-  const kpis = stats
+  const kpis: Array<{
+    label: string;
+    value: number;
+    tone: string;
+    targetCategories?: QcIssueCategory[];
+  }> = stats
     ? [
         { label: 'Total Daily Records', value: stats.totalDailyRecords, tone: 'text-slate-900' },
         { label: 'Matched Advertisements', value: stats.matchedRecords, tone: 'text-emerald-700' },
-        { label: 'Unmatched Advertisements', value: stats.unmatchedRecords, tone: 'text-amber-700' },
+        {
+          label: 'Unmatched Advertisements',
+          value: stats.unmatchedRecords,
+          tone: 'text-amber-700',
+          targetCategories: ['Unmatched Advertisement'],
+        },
         { label: 'Critical Errors', value: stats.criticalErrors, tone: 'text-red-700' },
         { label: 'Warnings', value: stats.warnings, tone: 'text-amber-700' },
-        { label: 'Type Mismatches', value: stats.typeMismatches, tone: 'text-red-700' },
-        { label: 'Duration Mismatches', value: stats.durationMismatches, tone: 'text-red-700' },
-        { label: 'Single-Appearance Ads', value: stats.singleAppearanceAds, tone: 'text-slate-900' },
-        { label: 'Low-Quantity Ads', value: stats.lowQuantityAds, tone: 'text-amber-700' },
-        { label: 'Duplicate Entries', value: stats.duplicateEntries, tone: 'text-red-700' },
+        {
+          label: 'Type Mismatches',
+          value: stats.typeMismatches,
+          tone: 'text-red-700',
+          targetCategories: ['Type Mismatch'],
+        },
+        {
+          label: 'Duration Mismatches',
+          value: stats.durationMismatches,
+          tone: 'text-red-700',
+          targetCategories: ['TVC Duration Mismatch', 'Non-TVC Duration Warning', 'Malformed Duration'],
+        },
+        {
+          label: 'Single-Appearance Ads',
+          value: stats.singleAppearanceAds,
+          tone: 'text-slate-900',
+          targetCategories: ['Single Appearance'],
+        },
+        {
+          label: 'Low-Quantity Ads',
+          value: stats.lowQuantityAds,
+          tone: 'text-amber-700',
+          targetCategories: ['Low Quantity'],
+        },
+        {
+          label: 'Duplicate Entries',
+          value: stats.duplicateEntries,
+          tone: 'text-red-700',
+          targetCategories: ['Exact Duplicate', 'Potential Duplicate'],
+        },
       ]
     : [];
 
@@ -439,14 +475,28 @@ export function DashboardPage() {
       {hasRunQc && stats && (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {kpis.map((item) => (
-              <div key={item.label} className="bg-white border border-slate-200 rounded-lg p-3.5">
-                <span className="text-xs text-slate-500 block truncate">{item.label}</span>
-                <span className={`text-xl font-semibold font-mono mt-1 block ${item.tone}`}>
-                  {item.value.toLocaleString()}
-                </span>
-              </div>
-            ))}
+            {kpis.map((item) =>
+              item.targetCategories ? (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => jumpToCategories(item.targetCategories!)}
+                  className="text-left bg-white border border-slate-200 rounded-lg p-3.5 hover:border-blue-400 hover:bg-slate-50/70 transition-colors cursor-pointer"
+                >
+                  <span className="text-xs text-slate-500 block truncate">{item.label}</span>
+                  <span className={`text-xl font-semibold font-mono tabular-nums mt-1 block ${item.tone}`}>
+                    {item.value.toLocaleString()}
+                  </span>
+                </button>
+              ) : (
+                <div key={item.label} className="bg-white border border-slate-200 rounded-lg p-3.5">
+                  <span className="text-xs text-slate-500 block truncate">{item.label}</span>
+                  <span className={`text-xl font-semibold font-mono tabular-nums mt-1 block ${item.tone}`}>
+                    {item.value.toLocaleString()}
+                  </span>
+                </div>
+              )
+            )}
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
@@ -476,7 +526,7 @@ export function DashboardPage() {
                       stats.categoryBreakdown.map((row) => (
                         <tr
                           key={row.category}
-                          onClick={() => jumpToCategory(row.category)}
+                          onClick={() => jumpToCategories([row.category as QcIssueCategory])}
                           className="hover:bg-slate-50 cursor-pointer"
                         >
                           <td className="py-2 px-3 font-medium text-blue-700 hover:underline">

@@ -177,6 +177,16 @@ export interface DailyFileSummary {
   invalidRows: InvalidRowInfo[];
 }
 
+export interface SimilarAdMatch {
+  adName: string;
+  company: string;
+  adType: string;
+  durationSec: number | null;
+  similarityPct: number;
+  source: 'Same-Day Ads' | 'Master';
+  sameDaySpots: number;
+}
+
 export interface QcFinding {
   id: string;
   dailyRecordId: string;
@@ -186,6 +196,7 @@ export interface QcFinding {
   channelName: string;
   adDate: string;
   telecastTime: string;
+  programName?: string;
   masterAdType: string;
   loggedAdType: string;
   expectedDurationSec: number | null;
@@ -205,6 +216,7 @@ export interface QcFinding {
   sheetName: string;
   excelRow: number;
   relatedRecordIds: string[];
+  similarMatches?: SimilarAdMatch[];
 }
 
 export interface DashboardFilters {
@@ -227,6 +239,7 @@ export interface FindingsFilters {
   issueCategories: QcIssueCategory[];
   severities: QcSeverity[];
   reviewStatuses: ReviewStatus[];
+  onlyWithSimilarMatch?: boolean;
 }
 
 export interface SortOption {

@@ -86,6 +86,7 @@ export type WorkerAction =
     }
   | { id: number; type: 'getFindingDetail'; payload: { findingId: string } }
   | { id: number; type: 'updateReviewStatus'; payload: { findingId: string; reviewStatus: ReviewStatus } }
+  | { id: number; type: 'bulkUpdateReviewStatus'; payload: { findingIds: string[]; reviewStatus: ReviewStatus } }
   | { id: number; type: 'computeCrossDate'; payload: { filters: CrossDateFilters } }
   | { id: number; type: 'computeProgramCrossDate'; payload: { filters: CrossDateFilters } }
   | {
@@ -335,6 +336,20 @@ self.onmessage = async (event: MessageEvent<WorkerAction>) => {
           target.reviewStatus = reviewStatus;
         }
         self.postMessage({ id: msg.id, ok: true, result: target ?? null });
+        break;
+      }
+
+      case 'bulkUpdateReviewStatus': {
+        const { findingIds, reviewStatus } = msg.payload;
+        const idSet = new Set(findingIds);
+        let updatedCount = 0;
+        for (const f of qcFindings) {
+          if (idSet.has(f.id)) {
+            f.reviewStatus = reviewStatus;
+            updatedCount++;
+          }
+        }
+        self.postMessage({ id: msg.id, ok: true, result: updatedCount });
         break;
       }
 

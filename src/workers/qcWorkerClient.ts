@@ -178,6 +178,10 @@ class QcWorkerClient {
     return this.call('updateReviewStatus', { findingId, reviewStatus });
   }
 
+  bulkUpdateReviewStatus(findingIds: string[], reviewStatus: ReviewStatus): Promise<number> {
+    return this.call('bulkUpdateReviewStatus', { findingIds, reviewStatus });
+  }
+
   computeCrossDate(filters: CrossDateFilters): Promise<CrossDateAnalysisResult> {
     return this.call('computeCrossDate', { filters });
   }

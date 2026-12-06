@@ -15,6 +15,7 @@ import type {
   QcIssueCategory,
   QcSettings,
   QcSeverity,
+  SimilarAdMatch,
   SortOption,
 } from '../types/qc';
 import {
@@ -31,6 +32,155 @@ import {
 function formatSignedDiffSeconds(diffSec: number): string {
   if (diffSec === 0) return '0s';
   return `${diffSec > 0 ? '+' : ''}${diffSec}s`;
+}
+
+function stripDurationSuffix(adName: string): string {
+  return normalizeText(adName.replace(/\s*-\s*\d{1,4}\s*(?:s|sec|secs)?$/i, ''));
+}
+
+function buildBigrams(value: string): string[] {
+  const compact = value.replace(/\s+/g, ' ').trim();
+  if (compact.length < 2) return compact ? [compact] : [];
+  const res: string[] = [];
+  for (let i = 0; i < compact.length - 1; i++) {
+    res.push(compact.slice(i, i + 2));
+  }
+  return res;
+}
+
+function diceSimilarity(a: string, aBigrams: string[], b: string, bBigrams: string[]): number {
+  if (!a || !b) return 0;
+  if (a === b) return 100;
+  if (aBigrams.length === 0 || bBigrams.length === 0) return 0;
+
+  const counts = new Map<string, number>();
+  for (const bg of aBigrams) {
+    counts.set(bg, (counts.get(bg) ?? 0) + 1);
+  }
+  let intersection = 0;
+  for (const bg of bBigrams) {
+    const c = counts.get(bg) ?? 0;
+    if (c > 0) {
+      intersection++;
+      counts.set(bg, c - 1);
+    }
+  }
+  return Math.round(((2 * intersection) / (aBigrams.length + bBigrams.length)) * 100);
+}
+
+interface SimilarityCandidate {
+  adName: string;
+  company: string;
+  adType: string;
+  durationSec: number | null;
+  source: 'Same-Day Ads' | 'Master';
+  sameDaySpots: number;
+  normName: string;
+  strippedName: string;
+  normCompany: string;
+  bigrams: string[];
+  strippedBigrams: string[];
+}
+
+function buildSimilarityCandidate(params: {
+  adName: string;
+  company: string;
+  adType: string;
+  durationSec: number | null;
+  source: 'Same-Day Ads' | 'Master';
+  sameDaySpots: number;
+}): SimilarityCandidate {
+  const normName = normalizeText(params.adName);
+  const strippedName = stripDurationSuffix(params.adName);
+  return {
+    adName: params.adName,
+    company: params.company,
+    adType: params.adType,
+    durationSec: params.durationSec,
+    source: params.source,
+    sameDaySpots: params.sameDaySpots,
+    normName,
+    strippedName,
+    normCompany: normalizeText(params.company),
+    bigrams: buildBigrams(normName),
+    strippedBigrams: buildBigrams(strippedName),
+  };
+}
+
+function computeSimilarAdMatches(
+  targetAdName: string,
+  targetCompany: string,
+  candidates: SimilarityCandidate[]
+): SimilarAdMatch[] {
+  const qNorm = normalizeText(targetAdName);
+  const qStripped = stripDurationSuffix(targetAdName);
+  if (!qNorm || qNorm.length < 2) return [];
+  const qCompanyNorm = normalizeText(targetCompany);
+  const qBigrams = buildBigrams(qNorm);
+  const qStrippedBigrams = buildBigrams(qStripped);
+  const maxLenDiff = Math.max(5, Math.floor(Math.max(qNorm.length, qStripped.length) * 0.45));
+
+  const scored: SimilarAdMatch[] = [];
+
+  for (const cand of candidates) {
+    if (!cand.normName) continue;
+    if (cand.normName === qNorm && cand.normCompany === qCompanyNorm) continue;
+
+    const fullLenDiff = Math.abs(cand.normName.length - qNorm.length);
+    const strippedLenDiff = Math.abs(cand.strippedName.length - qStripped.length);
+    if (fullLenDiff > maxLenDiff && strippedLenDiff > maxLenDiff) continue;
+
+    const fullScore = diceSimilarity(qNorm, qBigrams, cand.normName, cand.bigrams);
+    const strippedScore = diceSimilarity(
+      qStripped,
+      qStrippedBigrams,
+      cand.strippedName,
+      cand.strippedBigrams
+    );
+    let score = Math.max(fullScore, strippedScore);
+
+    if (cand.normName === qNorm || (qStripped.length >= 4 && cand.strippedName === qStripped)) {
+      score = Math.max(score, 94);
+    }
+
+    if (qCompanyNorm && cand.normCompany) {
+      if (qCompanyNorm === cand.normCompany) {
+        score = Math.min(99, score + 8);
+      } else {
+        score = Math.max(0, score - 10);
+      }
+    }
+
+    if (score >= 62) {
+      scored.push({
+        adName: cand.adName,
+        company: cand.company,
+        adType: cand.adType,
+        durationSec: cand.durationSec,
+        similarityPct: score,
+        source: cand.source,
+        sameDaySpots: cand.sameDaySpots,
+      });
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (b.similarityPct !== a.similarityPct) return b.similarityPct - a.similarityPct;
+    if (b.sameDaySpots !== a.sameDaySpots) return b.sameDaySpots - a.sameDaySpots;
+    return a.adName.localeCompare(b.adName);
+  });
+
+  const deduped: SimilarAdMatch[] = [];
+  const seen = new Set<string>();
+  for (const item of scored) {
+    const key = `${normalizeText(item.company)}||${normalizeText(item.adName)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(item);
+    if (deduped.length >= 2) break;
+  }
+
+  return deduped;
 }
 
 export interface QcEngineOutput {
@@ -177,6 +327,7 @@ export function runQcValidationEngine(
           channelName: d.channelName || '(Missing Channel)',
           adDate: d.adDate,
           telecastTime: d.telecastTime,
+          programName: d.programName,
           masterAdType: 'Pending Master',
           loggedAdType: d.adType || '—',
           expectedDurationSec: adNameExpectedSec,
@@ -213,6 +364,7 @@ export function runQcValidationEngine(
             channelName: d.channelName,
             adDate: d.adDate,
             telecastTime: d.telecastTime,
+            programName: d.programName,
             masterAdType: 'Pending Master',
             loggedAdType: d.adType || '—',
             expectedDurationSec: adNameExpectedSec,
@@ -243,6 +395,7 @@ export function runQcValidationEngine(
             channelName: d.channelName,
             adDate: d.adDate,
             telecastTime: d.telecastTime,
+            programName: d.programName,
             masterAdType: 'Pending Master',
             loggedAdType: d.adType || '—',
             expectedDurationSec: adNameExpectedSec,
@@ -298,6 +451,7 @@ export function runQcValidationEngine(
         channelName: d.channelName || '(Missing Channel)',
         adDate: d.adDate,
         telecastTime: d.telecastTime,
+        programName: d.programName,
         masterAdType: 'Unmatched',
         loggedAdType: d.adType || '—',
         expectedDurationSec: adNameExpectedSec,
@@ -337,6 +491,7 @@ export function runQcValidationEngine(
         channelName: d.channelName,
         adDate: d.adDate,
         telecastTime: d.telecastTime,
+        programName: d.programName,
         masterAdType: master.adType,
         loggedAdType: d.adType,
         expectedDurationSec: master.durationSec,
@@ -379,6 +534,7 @@ export function runQcValidationEngine(
         channelName: d.channelName,
         adDate: d.adDate,
         telecastTime: d.telecastTime,
+        programName: d.programName,
         masterAdType: master.adType,
         loggedAdType: d.adType,
         expectedDurationSec: master.durationSec,
@@ -417,6 +573,7 @@ export function runQcValidationEngine(
         channelName: d.channelName,
         adDate: d.adDate,
         telecastTime: d.telecastTime,
+        programName: d.programName,
         masterAdType: master.adType,
         loggedAdType: d.adType,
         expectedDurationSec: master.durationSec,
@@ -453,6 +610,7 @@ export function runQcValidationEngine(
             channelName: d.channelName,
             adDate: d.adDate,
             telecastTime: d.telecastTime,
+            programName: d.programName,
             masterAdType: master.adType,
             loggedAdType: d.adType,
             expectedDurationSec: master.durationSec,
@@ -484,6 +642,7 @@ export function runQcValidationEngine(
           channelName: d.channelName,
           adDate: d.adDate,
           telecastTime: d.telecastTime,
+          programName: d.programName,
           masterAdType: master.adType,
           loggedAdType: d.adType,
           expectedDurationSec: master.durationSec,
@@ -513,6 +672,48 @@ export function runQcValidationEngine(
   const masterLookupByRecordId = new Map<string, MasterRecord>();
   for (const m of masterRecords) masterLookupByRecordId.set(m.id, m);
 
+  // Build deduplicated similarity candidate pools for Single Appearance typo hints
+  const masterSimCandidates: SimilarityCandidate[] = [];
+  const seenMasterSim = new Set<string>();
+  for (const m of masterRecords) {
+    if (!m.adName) continue;
+    const key = `${normalizeText(m.company)}||${normalizeText(m.adName)}`;
+    if (seenMasterSim.has(key)) continue;
+    seenMasterSim.add(key);
+    masterSimCandidates.push(
+      buildSimilarityCandidate({
+        adName: m.adName,
+        company: m.company,
+        adType: m.adType,
+        durationSec: m.durationSec,
+        source: 'Master',
+        sameDaySpots: 0,
+      })
+    );
+  }
+
+  const sameDayMultiCandidatesByDate = new Map<string, SimilarityCandidate[]>();
+  for (const wholeGroup of wholeDayGroups.values()) {
+    if (wholeGroup.length < 2) continue;
+    const rep = wholeGroup[0];
+    if (!rep.adName || !rep.adDate) continue;
+    let datePool = sameDayMultiCandidatesByDate.get(rep.adDate);
+    if (!datePool) {
+      datePool = [];
+      sameDayMultiCandidatesByDate.set(rep.adDate, datePool);
+    }
+    datePool.push(
+      buildSimilarityCandidate({
+        adName: rep.adName,
+        company: rep.company,
+        adType: rep.adType,
+        durationSec: rep.durationSec,
+        source: 'Same-Day Ads',
+        sameDaySpots: wholeGroup.length,
+      })
+    );
+  }
+
   for (const group of appearanceGroups.values()) {
     const count = group.length;
     if (count > settings.lowQuantityThreshold) continue;
@@ -533,6 +734,18 @@ export function runQcValidationEngine(
     const diffSec =
       expectedDurSec !== null && rep.durationSec !== null ? rep.durationSec - expectedDurSec : null;
 
+    let similarMatches: SimilarAdMatch[] | undefined;
+    if (isSingle) {
+      const sameDayPool = sameDayMultiCandidatesByDate.get(rep.adDate) ?? [];
+      const matches = computeSimilarAdMatches(rep.adName, rep.company, [
+        ...sameDayPool,
+        ...masterSimCandidates,
+      ]);
+      if (matches.length > 0) {
+        similarMatches = matches;
+      }
+    }
+
     findings.push({
       id: `f_${findingSeq++}`,
       dailyRecordId: rep.id,
@@ -542,6 +755,7 @@ export function runQcValidationEngine(
       channelName: rep.channelName,
       adDate: rep.adDate,
       telecastTime: rep.telecastTime,
+      programName: rep.programName,
       masterAdType: master?.adType ?? (hasMaster ? 'Unmatched' : 'Pending Master'),
       loggedAdType: rep.adType,
       expectedDurationSec: expectedDurSec,
@@ -563,6 +777,7 @@ export function runQcValidationEngine(
       sheetName: rep.sheetName,
       excelRow: rep.excelRow,
       relatedRecordIds: group.map((g) => g.id),
+      similarMatches,
     });
   }
 
@@ -606,6 +821,7 @@ export function runQcValidationEngine(
           channelName: b.channelName,
           adDate: b.adDate,
           telecastTime: b.telecastTime,
+          programName: b.programName,
           masterAdType: master?.adType ?? (hasMaster ? 'Unmatched' : 'Pending Master'),
           loggedAdType: b.adType,
           expectedDurationSec: expectedDurSec,
@@ -839,8 +1055,11 @@ export function filterFindingsList(findings: QcFinding[], filters: FindingsFilte
     if (filters.issueCategories.length > 0 && !filters.issueCategories.includes(f.issueCategory)) return false;
     if (filters.severities.length > 0 && !filters.severities.includes(f.severity)) return false;
     if (filters.reviewStatuses.length > 0 && !filters.reviewStatuses.includes(f.reviewStatus)) return false;
+    if (filters.onlyWithSimilarMatch && (!f.similarMatches || f.similarMatches.length === 0)) {
+      return false;
+    }
     if (searchNorm) {
-      const hay = `${f.adName} ${f.company} ${f.channelName} ${f.issueCategory} ${f.sourceFile}`.toLowerCase();
+      const hay = `${f.adName} ${f.company} ${f.channelName} ${f.programName ?? ''} ${f.issueCategory} ${f.sourceFile}`.toLowerCase();
       if (!hay.includes(searchNorm)) return false;
     }
     return true;
@@ -872,11 +1091,12 @@ export function queryPaginatedFindings(
     if (f.loggedAdType) loggedTypes.add(f.loggedAdType);
   }
 
-  // Compute error group counts after all non-category filters (channel, brand, severity, search, etc.)
-  const scopedWithoutCategory =
-    filters.issueCategories.length > 0
-      ? filterFindingsList(findings, { ...filters, issueCategories: [] })
-      : filterFindingsList(findings, filters);
+  // Compute error group counts after all non-category / non-tab-specific filters (channel, brand, severity, search, etc.)
+  const scopedWithoutCategory = filterFindingsList(findings, {
+    ...filters,
+    issueCategories: [],
+    onlyWithSimilarMatch: false,
+  });
 
   const catCountsMap = new Map<
     QcIssueCategory,
@@ -904,10 +1124,15 @@ export function queryPaginatedFindings(
       return b.count - a.count;
     });
 
-  const filtered =
-    filters.issueCategories.length > 0
-      ? scopedWithoutCategory.filter((f) => filters.issueCategories.includes(f.issueCategory))
-      : [...scopedWithoutCategory];
+  const filtered = scopedWithoutCategory.filter((f) => {
+    if (filters.issueCategories.length > 0 && !filters.issueCategories.includes(f.issueCategory)) {
+      return false;
+    }
+    if (filters.onlyWithSimilarMatch && (!f.similarMatches || f.similarMatches.length === 0)) {
+      return false;
+    }
+    return true;
+  });
 
   filtered.sort((a, b) => {
     let cmp = 0;

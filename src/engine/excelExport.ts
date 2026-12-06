@@ -22,6 +22,23 @@ function styleHeaderRow(row: ExcelJS.Row) {
   row.height = 24;
 }
 
+function formatClosestMatchHint(f: QcFinding): string {
+  if (!f.similarMatches || f.similarMatches.length === 0) return '—';
+  return f.similarMatches
+    .map((m) => {
+      const parts = [`${m.similarityPct}%`];
+      if (m.company) parts.push(m.company);
+      if (m.durationSec !== null) parts.push(`${m.durationSec}s`);
+      if (m.source === 'Same-Day Ads' && m.sameDaySpots > 0) {
+        parts.push(`${m.sameDaySpots} spots today`);
+      } else {
+        parts.push(m.source);
+      }
+      return `${m.adName} (${parts.join(', ')})`;
+    })
+    .join('; ');
+}
+
 function addFindingsWorksheet(
   workbook: ExcelJS.Workbook,
   sheetTitle: string,
@@ -35,12 +52,14 @@ function addFindingsWorksheet(
     { header: 'Finding ID', key: 'id', width: 12 },
     { header: 'Severity', key: 'severity', width: 12 },
     { header: 'QC Issue', key: 'issueCategory', width: 24 },
-    { header: 'Review Status', key: 'reviewStatus', width: 15 },
+    { header: 'Check Status', key: 'reviewStatus', width: 15 },
     { header: 'Ad_Date', key: 'adDate', width: 13 },
     { header: 'Telecast_Time', key: 'telecastTime', width: 14 },
     { header: 'Channel Name', key: 'channelName', width: 18 },
+    { header: 'Program_Name', key: 'programName', width: 26 },
     { header: 'Company', key: 'company', width: 20 },
     { header: 'Ad_Name', key: 'adName', width: 28 },
+    { header: 'Closest Match Hint', key: 'closestMatchHint', width: 38 },
     { header: 'Master Ad_Type', key: 'masterAdType', width: 16 },
     { header: 'Logged Ad_Type', key: 'loggedAdType', width: 16 },
     { header: 'Expected Duration', key: 'expectedDurationFormatted', width: 17 },
@@ -66,8 +85,10 @@ function addFindingsWorksheet(
       adDate: f.adDate,
       telecastTime: f.telecastTime,
       channelName: f.channelName,
+      programName: f.programName || '—',
       company: f.company,
       adName: f.adName,
+      closestMatchHint: formatClosestMatchHint(f),
       masterAdType: f.masterAdType,
       loggedAdType: f.loggedAdType,
       expectedDurationFormatted:
@@ -99,7 +120,7 @@ function addFindingsWorksheet(
 
   sheet.autoFilter = {
     from: 'A1',
-    to: `U${Math.max(1, findings.length + 1)}`,
+    to: `W${Math.max(1, findings.length + 1)}`,
   };
 }
 
@@ -147,9 +168,29 @@ export async function generateQcExcelExport(params: {
 
   if (scope === 'filtered') {
     const filtered = filters ? filterFindingsList(findings, filters) : findings;
-    addFindingsWorksheet(workbook, 'Filtered QC Findings', filtered);
+    const cats = filters?.issueCategories ?? [];
+    const isSingleOnly = cats.length === 1 && cats[0] === 'Single Appearance';
+    const isDurationOnly =
+      cats.length > 0 &&
+      cats.every(
+        (c) =>
+          c === 'TVC Duration Mismatch' ||
+          c === 'Non-TVC Duration Warning' ||
+          c === 'Malformed Duration'
+      );
+    const sheetTitle = isSingleOnly
+      ? 'Single Appearance Checklist'
+      : isDurationOnly
+        ? 'Duration Mismatch Checklist'
+        : 'Filtered QC Findings';
+    const filePrefix = isSingleOnly
+      ? 'QC_Single_Appearance_Checklist'
+      : isDurationOnly
+        ? 'QC_Duration_Mismatch_Checklist'
+        : 'QC_Filtered_Findings';
+    addFindingsWorksheet(workbook, sheetTitle, filtered);
     const buffer = new Uint8Array(await workbook.xlsx.writeBuffer());
-    return { buffer, filename: `QC_Filtered_Findings_${dateStamp}.xlsx` };
+    return { buffer, filename: `${filePrefix}_${dateStamp}.xlsx` };
   }
 
   if (scope === 'type_mismatch') {

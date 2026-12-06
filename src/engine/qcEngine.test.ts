@@ -399,3 +399,99 @@ test('Engine processes 37,500+ daily records, paginates findings, and generates 
   assert.ok(exported.buffer.byteLength > 5000);
   assert.match(exported.filename, /^QC_Type_Mismatches_/);
 });
+
+test('Single Appearance Closest Match Hints identify near-typos and preserve category counts when filtered', async () => {
+  const masterParsed = parseMasterExcelBuffer(createSampleMasterBuffer(), 'master.xlsx', 'v1');
+  const dailyBuffer = buildWorkbookBuffer([
+    HEADERS,
+    // Appears 2 times on 2026-12-06 -> Same-Day Ads multi-spot candidate
+    ['2026-12-06', 'Channel One', 'Brand A', 'TVC', 'Prime', '19:00:00', '30', 'Baby Lotion', 'Drama', 'Prime Show', 1],
+    ['2026-12-06', 'Channel Two', 'Brand A', 'TVC', 'Prime', '20:00:00', '30', 'Baby Lotion', 'Drama', 'Night Show', 1],
+    // Appears once with typo ("Baby Loton") -> Single Appearance WITH Closest Match Hint to Baby Lotion
+    ['2026-12-06', 'Channel One', 'Brand A', 'TVC', 'Prime', '21:15:00', '30', 'Baby Loton', 'Drama', 'Late Drama', 1],
+    // Appears once with completely unrelated name -> Single Appearance WITHOUT Closest Match Hint
+    ['2026-12-06', 'Channel Two', 'Brand Z', 'TVC', 'Off-Peak', '11:10:00', '20', 'Galaxy Biscuit', 'News', 'Noon Bulletin', 1],
+  ]);
+
+  const parsed = parseDailyExcelBuffer(dailyBuffer, 'hints.xlsx', 'f_hints', new Set(), new Set());
+  const out = runQcValidationEngine(
+    masterParsed.records,
+    parsed.records,
+    [parsed.summary!],
+    DEFAULT_QC_SETTINGS
+  );
+
+  const singleTypo = out.findings.find(
+    (f) => f.issueCategory === 'Single Appearance' && f.adName === 'Baby Loton'
+  );
+  assert.ok(singleTypo);
+  assert.equal(singleTypo.programName, 'Late Drama');
+  assert.ok(singleTypo.similarMatches && singleTypo.similarMatches.length >= 1);
+  assert.equal(singleTypo.similarMatches![0].adName, 'Baby Lotion');
+  assert.ok(singleTypo.similarMatches![0].similarityPct >= 75);
+
+  const singleUnrelated = out.findings.find(
+    (f) => f.issueCategory === 'Single Appearance' && f.adName === 'Galaxy Biscuit'
+  );
+  assert.ok(singleUnrelated);
+  assert.equal(singleUnrelated.similarMatches, undefined);
+
+  const onlyClosePaged = queryPaginatedFindings(
+    out.findings,
+    {
+      search: '',
+      dateFrom: '',
+      dateTo: '',
+      channels: [],
+      brands: [],
+      adName: '',
+      masterAdTypes: [],
+      loggedAdTypes: [],
+      issueCategories: ['Single Appearance'],
+      severities: [],
+      reviewStatuses: [],
+      onlyWithSimilarMatch: true,
+    },
+    { field: 'severity', direction: 'desc' },
+    1,
+    50
+  );
+  assert.equal(onlyClosePaged.totalCount, 1);
+  assert.equal(onlyClosePaged.rows[0].adName, 'Baby Loton');
+  // categoryCounts should still report total Single Appearance count (2) so tab badge doesn't collapse
+  const singleCatCount = onlyClosePaged.categoryCounts.find(
+    (c) => c.category === 'Single Appearance'
+  );
+  assert.equal(singleCatCount?.count, 2);
+
+  const stats = computeDashboardStats(out.dailyRecords, out.findings, {
+    dateFrom: '',
+    dateTo: '',
+    channels: [],
+    adTypes: [],
+    brands: [],
+  });
+  const checklistExport = await generateQcExcelExport({
+    scope: 'filtered',
+    findings: out.findings,
+    filters: {
+      search: '',
+      dateFrom: '',
+      dateTo: '',
+      channels: [],
+      brands: [],
+      adName: '',
+      masterAdTypes: [],
+      loggedAdTypes: [],
+      issueCategories: ['Single Appearance'],
+      severities: [],
+      reviewStatuses: [],
+      onlyWithSimilarMatch: true,
+    },
+    stats,
+    crossDate: out.crossDate,
+  });
+  assert.match(checklistExport.filename, /^QC_Single_Appearance_Checklist_/);
+  assert.ok(checklistExport.buffer.byteLength > 4000);
+});
+
