@@ -113,22 +113,27 @@ test('QC Engine detects Type Mismatch, Master-governed TVC Duration Mismatch, No
   assert.equal(tvcDur[0].severity, 'critical');
   assert.equal(tvcDur[0].excelRow, 2);
   assert.equal(tvcDur[0].durationDiffSec, -1);
+  assert.equal(tvcDur[0].telecastTime, '20:05:00');
+  assert.equal(tvcDur[0].endTime, '20:05:29');
 
   // Verify Non-TVC Duration Warning (only row 4 exceeded 2s tolerance; row 3 within tolerance)
   const nonTvcDur = out.findings.filter((f) => f.issueCategory === 'Non-TVC Duration Warning');
   assert.equal(nonTvcDur.length, 1);
   assert.equal(nonTvcDur[0].excelRow, 4);
   assert.equal(nonTvcDur[0].severity, 'warning');
+  assert.equal(nonTvcDur[0].endTime, '15:10:20');
 
   // Verify Malformed Duration
   const malformed = out.findings.filter((f) => f.issueCategory === 'Malformed Duration');
   assert.equal(malformed.length, 1);
   assert.equal(malformed[0].excelRow, 6);
+  assert.equal(malformed[0].endTime, '');
 
   // Verify Strict Matching rejected "Baby Loton"
   const unmatched = out.findings.filter((f) => f.issueCategory === 'Unmatched Advertisement');
   assert.equal(unmatched.length, 1);
   assert.equal(unmatched[0].adName, 'Baby Loton');
+  assert.equal(unmatched[0].endTime, '20:15:30');
 
   // Verify Channel Mismatch on Gold Coffee
   const chanMismatch = out.findings.filter((f) => f.issueCategory === 'Channel Mismatch');
@@ -493,5 +498,65 @@ test('Single Appearance Closest Match Hints identify near-typos and preserve cat
   });
   assert.match(checklistExport.filename, /^QC_Single_Appearance_Checklist_/);
   assert.ok(checklistExport.buffer.byteLength > 4000);
+});
+
+test('QC Engine respects editable tvcDurationToleranceSec in both Master-governed and Daily-only modes', () => {
+  const masterParsed = parseMasterExcelBuffer(createSampleMasterBuffer(), 'master.xlsx', 'v1');
+  assert.equal(masterParsed.valid, true);
+
+  const dailyBuffer = buildWorkbookBuffer(
+    [
+      HEADERS,
+      // Master TVC (Baby Lotion 30s) aired at 29s (diff 1s) -> allowed when tvcDurationToleranceSec = 2
+      ['2026-12-02', 'Channel One', 'Brand A', 'TVC', 'Prime', '20:05:00', '29', 'Baby Lotion', 'Drama', 'Show 1', 1],
+      // Master TVC (Baby Lotion 30s) aired at 27s (diff 3s) -> flagged when tvcDurationToleranceSec = 2
+      ['2026-12-02', 'Channel One', 'Brand A', 'TVC', 'Prime', '20:15:00', '27', 'Baby Lotion', 'Drama', 'Show 1', 1],
+    ],
+    'Daily_TvcTol'
+  );
+  const dailyParsed = parseDailyExcelBuffer(dailyBuffer, 'daily_tvctol.xlsx', 'f_tol', new Set(), new Set());
+  assert.equal(dailyParsed.valid, true);
+
+  const customSettings = {
+    ...DEFAULT_QC_SETTINGS,
+    tvcDurationToleranceSec: 2,
+  };
+
+  const withMaster = runQcValidationEngine(
+    masterParsed.records,
+    dailyParsed.records,
+    [dailyParsed.summary!],
+    customSettings
+  );
+  const tvcFindings = withMaster.findings.filter((f) => f.issueCategory === 'TVC Duration Mismatch');
+  assert.equal(tvcFindings.length, 1);
+  assert.equal(tvcFindings[0].excelRow, 3);
+  assert.equal(tvcFindings[0].durationDiffSec, -3);
+
+  const dailyOnlyBuffer = buildWorkbookBuffer(
+    [
+      HEADERS,
+      // Daily-only TVC with embedded 30s aired at 32s (diff 2s) -> allowed when tvcDurationToleranceSec = 2
+      ['2026-12-02', 'Channel One', 'Brand X', 'TVC', 'Prime', '21:00:00', '32', 'Tea Promo-30', 'Drama', 'Show 2', 1],
+      // Daily-only TVC with embedded 30s aired at 34s (diff 4s) -> flagged when tvcDurationToleranceSec = 2
+      ['2026-12-02', 'Channel One', 'Brand X', 'TVC', 'Prime', '21:10:00', '34', 'Tea Promo-30', 'Drama', 'Show 2', 1],
+    ],
+    'DailyOnly_TvcTol'
+  );
+  const dailyOnlyParsed = parseDailyExcelBuffer(dailyOnlyBuffer, 'dailyonly_tvctol.xlsx', 'f_tol2', new Set(), new Set());
+  assert.equal(dailyOnlyParsed.valid, true);
+
+  const withoutMaster = runQcValidationEngine(
+    [],
+    dailyOnlyParsed.records,
+    [dailyOnlyParsed.summary!],
+    customSettings
+  );
+  const dailyOnlyTvcFindings = withoutMaster.findings.filter(
+    (f) => f.issueCategory === 'TVC Duration Mismatch'
+  );
+  assert.equal(dailyOnlyTvcFindings.length, 1);
+  assert.equal(dailyOnlyTvcFindings[0].excelRow, 3);
+  assert.equal(dailyOnlyTvcFindings[0].durationDiffSec, 4);
 });
 

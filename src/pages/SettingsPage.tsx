@@ -1,4 +1,4 @@
-import { KeyRound } from 'lucide-react';
+import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { MasterDatasetSection } from '../components/MasterDatasetSection';
 import { useQcWorkspace } from '../context/QcWorkspaceContext';
@@ -16,12 +16,12 @@ function parseCsvCategories(raw: string): string[] {
 export function SettingsPage() {
   const {
     user,
+    canManagePasscode,
     settings,
     saveSettings,
     hasRunQc,
     hasRunProgramQc,
     passcodeStatus,
-    setupPasscode,
     changePasscode,
   } = useQcWorkspace();
   const [draft, setDraft] = useState<QcSettings>(settings);
@@ -33,9 +33,9 @@ export function SettingsPage() {
   );
   const [saving, setSaving] = useState(false);
 
-  const [currentPasscode, setCurrentPasscode] = useState('');
   const [newPasscode, setNewPasscode] = useState('');
   const [confirmNewPasscode, setConfirmNewPasscode] = useState('');
+  const [showNewPasscode, setShowNewPasscode] = useState(false);
   const [passcodeSaving, setPasscodeSaving] = useState(false);
   const [passcodeMsg, setPasscodeMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(
     null
@@ -86,35 +86,26 @@ export function SettingsPage() {
     e.preventDefault();
     setPasscodeMsg(null);
     if (newPasscode.trim().length < 4) {
-      setPasscodeMsg({ type: 'error', text: 'Passcode must be at least 4 characters.' });
+      setPasscodeMsg({ type: 'error', text: 'Password must be at least 4 characters.' });
       return;
     }
     if (newPasscode !== confirmNewPasscode) {
-      setPasscodeMsg({ type: 'error', text: 'Passcode confirmation does not match.' });
+      setPasscodeMsg({ type: 'error', text: 'Password confirmation does not match.' });
       return;
     }
     setPasscodeSaving(true);
     try {
-      if (!passcodeStatus.configured && passcodeStatus.canSetup) {
-        await setupPasscode(newPasscode, confirmNewPasscode, undefined, false);
-        setPasscodeMsg({
-          type: 'success',
-          text: 'Team passcode created. Another person can now sign in with it on the login screen.',
-        });
-      } else {
-        await changePasscode(currentPasscode, newPasscode, confirmNewPasscode);
-        setPasscodeMsg({
-          type: 'success',
-          text: 'Team passcode updated.',
-        });
-      }
-      setCurrentPasscode('');
+      await changePasscode(newPasscode, confirmNewPasscode);
+      setPasscodeMsg({
+        type: 'success',
+        text: 'Team password updated. Anyone signing in with the password must now use the new password.',
+      });
       setNewPasscode('');
       setConfirmNewPasscode('');
     } catch (err) {
       setPasscodeMsg({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to update passcode.',
+        text: err instanceof Error ? err.message : 'Unable to update password.',
       });
     } finally {
       setPasscodeSaving(false);
@@ -126,9 +117,7 @@ export function SettingsPage() {
       <div>
         <h2 className="text-lg font-semibold text-slate-900">Settings &amp; Master Data</h2>
         <p className="text-xs text-slate-500">
-          {user
-            ? 'Manage Master Advertisement Excel, QC thresholds, Program rules, and team passcode access.'
-            : 'Manage session Master Advertisement Excel, QC thresholds, and Program rules.'}
+          Manage Master Advertisement Excel, QC thresholds, Program rules, and team passcode access.
         </p>
       </div>
 
@@ -141,8 +130,8 @@ export function SettingsPage() {
           <h3 className="text-base font-semibold text-slate-900">QC Engine Settings</h3>
           <p className="text-xs text-slate-500">
             {user
-              ? 'Thresholds, tolerances, matching strictness, and severity overrides persisted per user in Firestore.'
-              : 'Thresholds, tolerances, matching strictness, and severity overrides active for this passcode session.'}
+              ? 'Thresholds, tolerances, matching strictness, and severity overrides persisted in Firestore.'
+              : 'Thresholds, tolerances, matching strictness, and severity overrides saved persistently in this browser.'}
           </p>
         </div>
 
@@ -194,6 +183,28 @@ export function SettingsPage() {
 
           <div>
             <label className="block font-medium text-slate-800 mb-1">
+              TVC Duration Tolerance (seconds)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={600}
+              value={draft.tvcDurationToleranceSec}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  tvcDurationToleranceSec: Math.max(0, Number(e.target.value) || 0),
+                })
+              }
+              className="w-full px-3 py-2 font-mono bg-white border border-slate-200 rounded"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Default: 0s (strict exact). Set &gt; 0 to allow ±N seconds on TVC spots.
+            </p>
+          </div>
+
+          <div>
+            <label className="block font-medium text-slate-800 mb-1">
               Non-TVC Duration Tolerance (seconds)
             </label>
             <input
@@ -210,7 +221,7 @@ export function SettingsPage() {
               className="w-full px-3 py-2 font-mono bg-white border border-slate-200 rounded"
             />
             <p className="text-[11px] text-slate-500 mt-1">
-              Master TVC ads always enforce strict 0s tolerance.
+              Tolerance applied to non-TVC spots (L-Shape, Popup, Scroll, etc.).
             </p>
           </div>
 
@@ -433,16 +444,16 @@ export function SettingsPage() {
         </div>
       </div>
 
-      {/* Team Passcode Access */}
+      {/* Team Password Access */}
       <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-blue-600 shrink-0" />
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">Team Passcode Access</h3>
+              <h3 className="text-sm font-semibold text-slate-900">Team Password Access</h3>
               <p className="text-[11px] text-slate-500">
-                Allow another person to sign in with a shared passcode without needing your Gmail
-                account.
+                Use the shared team password to sign in anytime from anywhere. Only the owner Gmail
+                account can set or change the password.
               </p>
             </div>
           </div>
@@ -456,7 +467,9 @@ export function SettingsPage() {
             {passcodeStatus.loading
               ? 'Checking...'
               : passcodeStatus.configured
-                ? 'Active'
+                ? passcodeStatus.hasCustomPasscode
+                  ? 'Active · Custom Password'
+                  : 'Active'
                 : 'Not Set'}
           </span>
         </div>
@@ -473,54 +486,53 @@ export function SettingsPage() {
           </div>
         )}
 
-        {passcodeStatus.viaEnv ? (
+        {!user ? (
           <p className="text-slate-600 bg-slate-50 border border-slate-200 rounded p-3">
-            Passcode login is managed via the <span className="font-mono font-semibold">TEAM_PASSCODE</span>{' '}
-            environment secret. Update it in Settings → Secrets to change the passcode.
+            You are currently signed in with the team password. Password changes are only available
+            while signed in with Gmail.
+          </p>
+        ) : !canManagePasscode ? (
+          <p className="text-slate-600 bg-slate-50 border border-slate-200 rounded p-3">
+            Only the authorized workspace owner Gmail account can change the team password.
           </p>
         ) : (
           <form onSubmit={handlePasscodeAction} className="space-y-3">
-            {passcodeStatus.configured && (
-              <div>
-                <label className="block font-medium text-slate-800 mb-1">Current Passcode</label>
-                <input
-                  type="password"
-                  value={currentPasscode}
-                  onChange={(e) => setCurrentPasscode(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="Enter current team passcode"
-                  className="w-full max-w-sm px-3 py-2 bg-white border border-slate-200 rounded"
-                  required
-                />
-              </div>
-            )}
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
               <div>
                 <label className="block font-medium text-slate-800 mb-1">
-                  {passcodeStatus.configured ? 'New Passcode' : 'Create Team Passcode'}
+                  {passcodeStatus.configured ? 'New Team Password' : 'Set Team Password'}
                 </label>
-                <input
-                  type="password"
-                  value={newPasscode}
-                  onChange={(e) => setNewPasscode(e.target.value)}
-                  autoComplete="new-password"
-                  placeholder="At least 4 characters"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded"
-                  required
-                />
+                <div className="relative">
+                  <input
+                    type={showNewPasscode ? 'text' : 'password'}
+                    value={newPasscode}
+                    onChange={(e) => setNewPasscode(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder="At least 4 characters"
+                    className="w-full pl-3 pr-9 py-2 bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-500"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPasscode((s) => !s)}
+                    aria-label={showNewPasscode ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    {showNewPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block font-medium text-slate-800 mb-1">
-                  Confirm Passcode
+                  Confirm New Password
                 </label>
                 <input
-                  type="password"
+                  type={showNewPasscode ? 'text' : 'password'}
                   value={confirmNewPasscode}
                   onChange={(e) => setConfirmNewPasscode(e.target.value)}
                   autoComplete="new-password"
-                  placeholder="Re-enter passcode"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded"
+                  placeholder="Re-enter password"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-500"
                   required
                 />
               </div>
@@ -534,8 +546,8 @@ export function SettingsPage() {
               {passcodeSaving
                 ? 'Saving...'
                 : passcodeStatus.configured
-                  ? 'Update Team Passcode'
-                  : 'Create Team Passcode'}
+                  ? 'Change Team Password'
+                  : 'Set Team Password'}
             </button>
           </form>
         )}

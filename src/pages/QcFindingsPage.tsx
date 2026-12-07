@@ -1,4 +1,4 @@
-import { Check, Copy, Download, Eye, X } from 'lucide-react';
+import { Check, Copy, Download, Eye, RotateCcw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -6,6 +6,10 @@ import {
   DEFAULT_FINDINGS_FILTERS,
   useQcWorkspace,
 } from '../context/QcWorkspaceContext';
+import {
+  computeEndTimeFromStartAndDuration,
+  computeEndTimeFromTimeString,
+} from '../engine/normalize';
 import type {
   DashboardStats,
   FindingDetailBundle,
@@ -17,6 +21,10 @@ import type {
   ReviewStatus,
 } from '../types/qc';
 import { qcWorker } from '../workers/qcWorkerClient';
+
+function getFindingEndTime(f: QcFinding): string {
+  return f.endTime || computeEndTimeFromTimeString(f.telecastTime, f.actualDurationSec);
+}
 
 type FindingsTab = 'all' | 'single_appearance' | 'duration_mismatch';
 
@@ -82,6 +90,7 @@ export function QcFindingsPage() {
     hasRunQc,
     qcDataVersion,
     bumpQcDataVersion,
+    settings,
     masterMetadata,
     dailyFiles,
     dashboardFilters,
@@ -275,8 +284,30 @@ export function QcFindingsPage() {
     findingsFilters.loggedAdTypes.length > 0 ||
     findingsFilters.severities.length > 0 ||
     findingsFilters.reviewStatuses.length > 0 ||
+    Boolean(findingsFilters.dateFrom) ||
+    Boolean(findingsFilters.dateTo) ||
+    Boolean(findingsFilters.onlyWithSimilarMatch) ||
     Boolean(findingsFilters.adName.trim()) ||
     Boolean(findingsFilters.search.trim());
+
+  const hasResettableFilters =
+    hasSideFilters ||
+    (activeTab === 'all' && findingsFilters.issueCategories.length > 0) ||
+    (activeTab === 'duration_mismatch' &&
+      findingsFilters.issueCategories.length !== DURATION_ISSUE_CATEGORIES.length);
+
+  const handleResetFindingsFilters = () => {
+    setFindingsFilters({
+      ...DEFAULT_FINDINGS_FILTERS,
+      issueCategories:
+        activeTab === 'single_appearance'
+          ? ['Single Appearance']
+          : activeTab === 'duration_mismatch'
+            ? [...DURATION_ISSUE_CATEGORIES]
+            : [],
+    });
+    setPage(1);
+  };
 
   const dateWindowLabel =
     stats?.minDate && stats?.maxDate
@@ -378,6 +409,16 @@ export function QcFindingsPage() {
               <option value={50}>50 / page</option>
               <option value={100}>100 / page</option>
             </select>
+            <button
+              type="button"
+              disabled={!hasResettableFilters}
+              onClick={handleResetFindingsFilters}
+              title="Reset active filters"
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-100 hover:border-slate-300 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+              <span>Reset Filters</span>
+            </button>
           </div>
         </div>
 
@@ -651,7 +692,13 @@ export function QcFindingsPage() {
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {[
               { label: 'All Duration Issues', cats: [...DURATION_ISSUE_CATEGORIES] },
-              { label: 'TVC (0s Strict)', cats: ['TVC Duration Mismatch'] as QcIssueCategory[] },
+              {
+                label:
+                  settings.tvcDurationToleranceSec === 0
+                    ? 'TVC (0s Strict)'
+                    : `TVC (±${settings.tvcDurationToleranceSec}s)`,
+                cats: ['TVC Duration Mismatch'] as QcIssueCategory[],
+              },
               { label: 'Non-TVC', cats: ['Non-TVC Duration Warning'] as QcIssueCategory[] },
               { label: 'Malformed', cats: ['Malformed Duration'] as QcIssueCategory[] },
             ].map((opt) => {
@@ -710,14 +757,22 @@ export function QcFindingsPage() {
                   currentRows.map((f) => {
                     const multiInfo = result?.multiIssueMap?.[f.id];
                     const hasDurationDiff = f.durationDiffSec !== null && f.durationDiffSec !== 0;
+                    const endTime = getFindingEndTime(f);
 
                     return (
                       <tr key={f.id} className="hover:bg-slate-50/80 align-top">
                         <td className="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">
                           {f.channelName}
                         </td>
-                        <td className="py-2.5 px-3 font-mono tabular-nums font-medium text-slate-900 whitespace-nowrap">
-                          {f.telecastTime || '—'}
+                        <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">
+                          <div className="text-slate-900 font-medium">
+                            <span className="text-[11px] font-sans text-slate-500 mr-1">Start:</span>
+                            {f.telecastTime || '—'}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            <span className="font-sans text-slate-500 mr-1">End:</span>
+                            {endTime || '—'}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3 max-w-[380px]">
                           <div className="flex items-start gap-2">
@@ -807,14 +862,22 @@ export function QcFindingsPage() {
                 ) : (
                   currentRows.map((f) => {
                     const isCriticalDur = f.severity === 'critical';
+                    const endTime = getFindingEndTime(f);
 
                     return (
                       <tr key={f.id} className="hover:bg-slate-50/80 align-top">
                         <td className="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">
                           {f.channelName}
                         </td>
-                        <td className="py-2.5 px-3 font-mono tabular-nums font-medium text-slate-900 whitespace-nowrap">
-                          {f.telecastTime || '—'}
+                        <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">
+                          <div className="text-slate-900 font-medium">
+                            <span className="text-[11px] font-sans text-slate-500 mr-1">Start:</span>
+                            {f.telecastTime || '—'}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            <span className="font-sans text-slate-500 mr-1">End:</span>
+                            {endTime || '—'}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3 max-w-[360px]">
                           <div className="flex items-start gap-2">
@@ -1109,7 +1172,10 @@ export function QcFindingsPage() {
                 <p className="text-xs text-slate-500">
                   {detailBundle.finding.company || '—'} · {detailBundle.finding.channelName} ·{' '}
                   <span className="font-mono">
-                    {detailBundle.finding.adDate} {detailBundle.finding.telecastTime}
+                    {detailBundle.finding.adDate} {detailBundle.finding.telecastTime || '—'}
+                    {getFindingEndTime(detailBundle.finding)
+                      ? ` – ${getFindingEndTime(detailBundle.finding)}`
+                      : ''}
                   </span>
                 </p>
               </div>
@@ -1331,18 +1397,27 @@ export function QcFindingsPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {detailBundle.relatedRecords.map((r) => (
-                          <tr key={r.id}>
-                            <td className="py-1.5 px-2.5 truncate max-w-[140px]">{r.sourceFile}</td>
-                            <td className="py-1.5 px-2.5 font-mono">{r.excelRow}</td>
-                            <td className="py-1.5 px-2.5 font-mono">{r.adDate}</td>
-                            <td className="py-1.5 px-2.5 font-mono">{r.telecastTime}</td>
-                            <td className="py-1.5 px-2.5">{r.adType}</td>
-                            <td className="py-1.5 px-2.5 font-mono text-right">
-                              {r.durationSec !== null ? `${r.durationSec}s` : r.durationFormatted}
-                            </td>
-                          </tr>
-                        ))}
+                        {detailBundle.relatedRecords.map((r) => {
+                          const relEnd = computeEndTimeFromStartAndDuration(
+                            r.telecastSeconds,
+                            r.durationSec
+                          );
+                          return (
+                            <tr key={r.id}>
+                              <td className="py-1.5 px-2.5 truncate max-w-[140px]">{r.sourceFile}</td>
+                              <td className="py-1.5 px-2.5 font-mono">{r.excelRow}</td>
+                              <td className="py-1.5 px-2.5 font-mono">{r.adDate}</td>
+                              <td className="py-1.5 px-2.5 font-mono whitespace-nowrap">
+                                {r.telecastTime || '—'}
+                                {relEnd ? ` – ${relEnd}` : ''}
+                              </td>
+                              <td className="py-1.5 px-2.5">{r.adType}</td>
+                              <td className="py-1.5 px-2.5 font-mono text-right">
+                                {r.durationSec !== null ? `${r.durationSec}s` : r.durationFormatted}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

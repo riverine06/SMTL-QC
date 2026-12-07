@@ -7,8 +7,11 @@ import {
   ensureUserProfile,
   loadMasterDatasetFromFirestore,
   loadQcSettingsFromFirestore,
+  loadTeamPasscodeHashFromFirestore,
   saveMasterDatasetToFirestore,
   saveQcSettingsToFirestore,
+  saveTeamPasscodeHashToFirestore,
+  type TeamPasscodeHashRecord,
 } from '../firebase/masterStore';
 import type { DailyParseResult } from '../engine/excelParser';
 import type { ProgramParseResult } from '../engine/programQcEngine';
@@ -26,6 +29,12 @@ import type {
 } from '../types/qc';
 import { DEFAULT_COLUMN_VISIBILITY, DEFAULT_QC_SETTINGS } from '../types/qc';
 import { qcWorker } from '../workers/qcWorkerClient';
+import {
+  loadLocalMasterDataset,
+  loadLocalQcSettings,
+  saveLocalMasterDataset,
+  saveLocalQcSettings,
+} from '../utils/localWorkspaceStore';
 
 export interface QueuedDailyItem {
   fileId: string;
@@ -105,15 +114,15 @@ interface ProgressState {
 }
 
 export interface PasscodeSession {
-  token: string;
   label: string;
-  expiresAt: number;
+  permanent: true;
 }
 
 export interface PasscodeStatus {
   loading: boolean;
   configured: boolean;
   viaEnv: boolean;
+  hasCustomPasscode: boolean;
   canSetup: boolean;
 }
 
@@ -122,6 +131,7 @@ interface QcWorkspaceContextValue {
   passcodeSession: PasscodeSession | null;
   authMode: 'google' | 'passcode' | null;
   isAuthenticated: boolean;
+  canManagePasscode: boolean;
   passcodeStatus: PasscodeStatus;
   refreshPasscodeStatus: () => Promise<void>;
   authReady: boolean;
@@ -135,11 +145,7 @@ interface QcWorkspaceContextValue {
     displayName?: string,
     autoSignIn?: boolean
   ) => Promise<void>;
-  changePasscode: (
-    currentPasscode: string,
-    newPasscode: string,
-    confirmPasscode: string
-  ) => Promise<void>;
+  changePasscode: (newPasscode: string, confirmPasscode: string) => Promise<void>;
   logout: () => Promise<void>;
 
   masterMetadata: MasterMetadata | null;
@@ -215,11 +221,15 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
   const [user, setUser] = useState<User | null>(null);
   const [passcodeSession, setPasscodeSession] = useState<PasscodeSession | null>(null);
   const passcodeSessionRef = useRef<PasscodeSession | null>(null);
+  const firebaseAuthCheckedRef = useRef(false);
+  const passcodeAuthCheckedRef = useRef(false);
   const localMasterBufferRef = useRef<ArrayBuffer | null>(null);
+  const [canManagePasscode, setCanManagePasscode] = useState(false);
   const [passcodeStatus, setPasscodeStatus] = useState<PasscodeStatus>({
     loading: true,
     configured: false,
     viaEnv: false,
+    hasCustomPasscode: false,
     canSetup: false,
   });
   const [authReady, setAuthReady] = useState(false);
@@ -293,21 +303,41 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
     setQcDataVersion((v) => v + 1);
   }, []);
 
+  const hydrateLocalPasscodeWorkspace = useCallback(async () => {
+    if (auth.currentUser) return;
+    setMasterBootstrapping(true);
+    try {
+      const [localMaster, localSettings] = await Promise.all([
+        loadLocalMasterDataset(),
+        loadLocalQcSettings(),
+      ]);
+      setSettings(localSettings);
+      localMasterBufferRef.current = localMaster.buffer;
+      setMasterMetadata(localMaster.metadata);
+      await qcWorker.setMasterData(localMaster.records, localMaster.metadata);
+      setMasterSyncVersion((v) => v + 1);
+    } finally {
+      setMasterBootstrapping(false);
+    }
+  }, []);
+
   const refreshPasscodeStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/passcode-status');
+      const res = await fetch('/api/auth/passcode-status', { credentials: 'include' });
       if (!res.ok) {
         throw new Error('Unable to check passcode login status.');
       }
       const data = (await res.json()) as {
         configured?: boolean;
         viaEnv?: boolean;
+        hasCustomPasscode?: boolean;
         canSetup?: boolean;
       };
       setPasscodeStatus({
         loading: false,
         configured: Boolean(data.configured),
         viaEnv: Boolean(data.viaEnv),
+        hasCustomPasscode: Boolean(data.hasCustomPasscode),
         canSetup: Boolean(data.canSetup),
       });
     } catch {
@@ -320,6 +350,45 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
   }, [refreshPasscodeStatus]);
 
   useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/auth/session', { credentials: 'include' });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            authenticated?: boolean;
+            label?: string;
+            permanent?: boolean;
+          };
+          if (!cancelled && data.authenticated) {
+            const restored: PasscodeSession = {
+              label: data.label || 'Team Member',
+              permanent: true,
+            };
+            passcodeSessionRef.current = restored;
+            setPasscodeSession(restored);
+            if (!auth.currentUser) {
+              await hydrateLocalPasscodeWorkspace();
+            }
+          }
+        }
+      } catch {
+        // Ignore transient network errors during initial auth probe.
+      } finally {
+        if (!cancelled) {
+          passcodeAuthCheckedRef.current = true;
+          if (firebaseAuthCheckedRef.current) {
+            setAuthReady(true);
+          }
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateLocalPasscodeWorkspace]);
+
+  useEffect(() => {
     testConnection().then((ok) => {
       if (!ok) setFirebaseOffline(true);
     });
@@ -327,10 +396,14 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      firebaseAuthCheckedRef.current = true;
       setUser(nextUser);
-      setAuthReady(true);
+      if (passcodeAuthCheckedRef.current) {
+        setAuthReady(true);
+      }
       if (!nextUser) {
-        if (!passcodeSessionRef.current) {
+        setCanManagePasscode(false);
+        if (passcodeAuthCheckedRef.current && !passcodeSessionRef.current) {
           setMasterMetadata(null);
           localMasterBufferRef.current = null;
           await qcWorker.setMasterData([], null);
@@ -342,16 +415,49 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
       setMasterBootstrapping(true);
       try {
         await ensureUserProfile(nextUser);
-        const [loadedMaster, loadedSettings] = await Promise.all([
+        const [loadedMaster, loadedSettings, idToken] = await Promise.all([
           loadMasterDatasetFromFirestore(nextUser.uid, (percent, stage) => {
             setProgress({ active: true, percent, stage });
           }),
           loadQcSettingsFromFirestore(nextUser.uid),
+          nextUser.getIdToken(),
         ]);
         setSettings(loadedSettings);
         setMasterMetadata(loadedMaster.metadata);
         await qcWorker.setMasterData(loadedMaster.records, loadedMaster.metadata);
         setMasterSyncVersion((v) => v + 1);
+
+        try {
+          const ownerRes = await fetch('/api/auth/owner-status', {
+            credentials: 'include',
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+            },
+          });
+          if (ownerRes.ok) {
+            const ownerData = (await ownerRes.json()) as { canManagePasscode?: boolean };
+            const isOwnerUser = Boolean(ownerData.canManagePasscode);
+            setCanManagePasscode(isOwnerUser);
+            if (isOwnerUser) {
+              const savedHash = await loadTeamPasscodeHashFromFirestore(nextUser.uid);
+              if (savedHash) {
+                await fetch('/api/auth/sync-passcode', {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    Authorization: `Bearer ${idToken}`,
+                  },
+                  body: JSON.stringify(savedHash),
+                });
+                await refreshPasscodeStatus();
+              }
+            }
+          }
+        } catch {
+          setCanManagePasscode(false);
+        }
       } catch (err) {
         showNotice(
           'error',
@@ -363,17 +469,18 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
       }
     });
     return () => unsub();
-  }, [showNotice]);
+  }, [refreshPasscodeStatus, showNotice]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
     try {
       if (passcodeSessionRef.current) {
-        const token = passcodeSessionRef.current.token;
+        passcodeSessionRef.current = null;
         setPasscodeSession(null);
         fetch('/api/auth/logout', {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'include',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
         }).catch(() => {});
       }
       await signInWithPopup(auth, googleProvider);
@@ -382,24 +489,33 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
     }
   }, []);
 
-  const signInWithPasscode = useCallback(async (passcode: string, displayName?: string) => {
-    setAuthError(null);
-    const res = await fetch('/api/auth/passcode-login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passcode, displayName }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      error?: string;
-      session?: PasscodeSession;
-    };
-    if (!res.ok || !data.session) {
-      const message = data.error || 'Passcode login failed.';
-      setAuthError(message);
-      throw new Error(message);
-    }
-    setPasscodeSession(data.session);
-  }, []);
+  const signInWithPasscode = useCallback(
+    async (passcode: string, displayName?: string) => {
+      setAuthError(null);
+      const res = await fetch('/api/auth/passcode-login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ passcode, displayName }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        auth?: PasscodeSession;
+      };
+      if (!res.ok || !data.auth) {
+        const message = data.error || 'Passcode login failed.';
+        setAuthError(message);
+        throw new Error(message);
+      }
+      passcodeSessionRef.current = data.auth;
+      setPasscodeSession(data.auth);
+      await hydrateLocalPasscodeWorkspace();
+    },
+    [hydrateLocalPasscodeWorkspace]
+  );
 
   const setupPasscode = useCallback(
     async (
@@ -411,12 +527,16 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
       setAuthError(null);
       const res = await fetch('/api/auth/setup-passcode', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({ passcode, confirmPasscode, displayName, autoSignIn }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
-        session?: PasscodeSession;
+        auth?: PasscodeSession;
       };
       if (!res.ok) {
         const message = data.error || 'Failed to set up team passcode.';
@@ -424,33 +544,51 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
         throw new Error(message);
       }
       await refreshPasscodeStatus();
-      if (autoSignIn && data.session) {
-        setPasscodeSession(data.session);
+      if (autoSignIn && data.auth) {
+        passcodeSessionRef.current = data.auth;
+        setPasscodeSession(data.auth);
+        await hydrateLocalPasscodeWorkspace();
       } else {
-        showNotice('success', 'Team passcode is now active. Share it with your teammate to sign in.');
+        showNotice(
+          'success',
+          'Team passcode saved permanently. It will remain active until changed.'
+        );
       }
     },
-    [refreshPasscodeStatus, showNotice]
+    [hydrateLocalPasscodeWorkspace, refreshPasscodeStatus, showNotice]
   );
 
   const changePasscode = useCallback(
-    async (currentPasscode: string, newPasscode: string, confirmPasscode: string) => {
+    async (newPasscode: string, confirmPasscode: string) => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Sign in with Gmail to change the team password.');
+      }
+      const idToken = await currentUser.getIdToken();
       const res = await fetch('/api/auth/change-passcode', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPasscode, newPasscode, confirmPasscode }),
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ newPasscode, confirmPasscode }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        record?: TeamPasscodeHashRecord;
+      };
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to update passcode.');
+        throw new Error(data.error || 'Failed to update password.');
+      }
+      if (data.record) {
+        await saveTeamPasscodeHashToFirestore(currentUser.uid, data.record);
       }
       await refreshPasscodeStatus();
-      if (passcodeSessionRef.current) {
-        setPasscodeSession(null);
-      }
       showNotice(
         'success',
-        'Team passcode updated. Previous passcode sessions have been signed out.'
+        'Team password updated. Previous password logins have been signed out and must use the new password.'
       );
     },
     [refreshPasscodeStatus, showNotice]
@@ -469,7 +607,7 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
     setAuthError(null);
 
     if (passcodeSessionRef.current) {
-      const token = passcodeSessionRef.current.token;
+      passcodeSessionRef.current = null;
       setPasscodeSession(null);
       localMasterBufferRef.current = null;
       setMasterMetadata(null);
@@ -478,7 +616,8 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
       setMasterSyncVersion((v) => v + 1);
       await fetch('/api/auth/logout', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
       }).catch(() => {});
     }
 
@@ -494,9 +633,11 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
       }
 
       if (!user && passcodeSession) {
-        setProgress({ active: true, percent: 45, stage: 'Loading Master dataset into session...' });
+        setProgress({ active: true, percent: 45, stage: 'Saving Master dataset...' });
         try {
-          localMasterBufferRef.current = buffer.slice(0);
+          const bufferCopy = buffer.slice(0);
+          localMasterBufferRef.current = bufferCopy;
+          await saveLocalMasterDataset(metadata, records, bufferCopy);
           await qcWorker.setMasterData(records, metadata);
           setMasterMetadata(metadata);
           setMasterSyncVersion((v) => v + 1);
@@ -508,12 +649,12 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
             setQcDataVersion((v) => v + 1);
             showNotice(
               'success',
-              `Master dataset "${metadata.filename}" loaded for this session and active Daily QC re-evaluated (${out.totalFindings.toLocaleString()} findings).`
+              `Master dataset "${metadata.filename}" saved persistently and active Daily QC re-evaluated (${out.totalFindings.toLocaleString()} findings).`
             );
           } else {
             showNotice(
               'success',
-              `Master dataset "${metadata.filename}" (${metadata.totalRecords.toLocaleString()} records) loaded for this session.`
+              `Master dataset "${metadata.filename}" (${metadata.totalRecords.toLocaleString()} records) saved persistently.`
             );
           }
         } finally {
@@ -560,9 +701,14 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
   const downloadMasterOriginal = useCallback(async () => {
     if (!masterMetadata || (!user && !passcodeSession)) return;
     if (!user && passcodeSession) {
-      const localBuf = localMasterBufferRef.current;
+      let localBuf = localMasterBufferRef.current;
       if (!localBuf) {
-        showNotice('error', 'No local Master file buffer available in this session.');
+        const stored = await loadLocalMasterDataset();
+        localBuf = stored.buffer;
+        localMasterBufferRef.current = localBuf;
+      }
+      if (!localBuf) {
+        showNotice('error', 'No saved Master Excel binary was found locally.');
         return;
       }
       const blob = new Blob([localBuf], {
@@ -615,6 +761,8 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
       if (!user && !passcodeSession) throw new Error('Sign in required to save settings.');
       if (user) {
         await saveQcSettingsToFirestore(user.uid, next);
+      } else {
+        await saveLocalQcSettings(next);
       }
       setSettings(next);
 
@@ -634,17 +782,12 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
             );
             setProgramDataVersion((v) => v + 1);
           }
-          showNotice(
-            'success',
-            user
-              ? 'QC settings saved and analysis refreshed.'
-              : 'QC settings applied for this session and analysis refreshed.'
-          );
+          showNotice('success', 'QC settings saved and analysis refreshed.');
         } finally {
           setProgress({ active: false, percent: 0, stage: '' });
         }
       } else {
-        showNotice('success', user ? 'QC settings saved.' : 'QC settings applied for this session.');
+        showNotice('success', 'QC settings saved.');
       }
     },
     [user, passcodeSession, hasRunQc, hasRunProgramQc, showNotice]
@@ -678,6 +821,7 @@ export function QcWorkspaceProvider({ children }: { children: React.ReactNode })
         passcodeSession,
         authMode: user ? 'google' : passcodeSession ? 'passcode' : null,
         isAuthenticated: Boolean(user || passcodeSession),
+        canManagePasscode,
         passcodeStatus,
         refreshPasscodeStatus,
         authReady,

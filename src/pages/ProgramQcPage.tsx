@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Download,
+  RotateCcw,
   Trash2,
   Upload,
   X,
@@ -11,7 +12,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { LoadedProgramFile } from '../context/QcWorkspaceContext';
-import { useQcWorkspace } from '../context/QcWorkspaceContext';
+import { DEFAULT_PROGRAM_FILTERS, useQcWorkspace } from '../context/QcWorkspaceContext';
 import type {
   ProgramFileSummary,
   ProgramIssueCategory,
@@ -249,6 +250,15 @@ export function ProgramQcPage() {
 
   const summary = findingsResult?.summary ?? null;
   const activeWorkerFiles = findingsResult?.files ?? [];
+  const hasActiveProgramFilters =
+    Boolean(programFilters.search.trim()) ||
+    Boolean(programFilters.dateFrom) ||
+    Boolean(programFilters.dateTo) ||
+    programFilters.channels.length > 0 ||
+    programFilters.categories.length > 0 ||
+    programFilters.issueCategories.length > 0 ||
+    programFilters.severities.length > 0 ||
+    programFilters.reviewStatuses.length > 0;
   const filteredDaySummaries = (summary?.channelDaySummaries ?? []).filter((d) =>
     programFilters.channels.length === 0 ? true : programFilters.channels.includes(d.channelName)
   );
@@ -706,33 +716,51 @@ export function ProgramQcPage() {
                 </button>
               </div>
 
-              {activeTab !== 'daily_totals' && activeTab !== 'start_end' && (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={programFilters.search}
-                    onChange={(e) =>
-                      setProgramFilters({ ...programFilters, search: e.target.value })
-                    }
-                    placeholder={
-                      activeTab === 'channels_with_issues'
-                        ? 'Search channel or issue type...'
-                        : 'Search channel, program, message...'
-                    }
-                    className="w-60 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-500"
-                  />
-                  {activeTab !== 'channels_with_issues' && (
-                    <select
-                      value={pageSize}
-                      onChange={(e) => setPageSize(Number(e.target.value))}
-                      className="px-2 py-1.5 text-xs bg-white border border-slate-200 rounded font-mono"
-                    >
-                      <option value={50}>50 / page</option>
-                      <option value={100}>100 / page</option>
-                    </select>
+              {(activeTab !== 'daily_totals' && activeTab !== 'start_end') ||
+              hasActiveProgramFilters ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeTab !== 'daily_totals' && activeTab !== 'start_end' && (
+                    <input
+                      type="text"
+                      value={programFilters.search}
+                      onChange={(e) =>
+                        setProgramFilters({ ...programFilters, search: e.target.value })
+                      }
+                      placeholder={
+                        activeTab === 'channels_with_issues'
+                          ? 'Search channel or issue type...'
+                          : 'Search channel, program, message...'
+                      }
+                      className="w-60 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-500"
+                    />
                   )}
+                  {activeTab !== 'daily_totals' &&
+                    activeTab !== 'start_end' &&
+                    activeTab !== 'channels_with_issues' && (
+                      <select
+                        value={pageSize}
+                        onChange={(e) => setPageSize(Number(e.target.value))}
+                        className="px-2 py-1.5 text-xs bg-white border border-slate-200 rounded font-mono"
+                      >
+                        <option value={50}>50 / page</option>
+                        <option value={100}>100 / page</option>
+                      </select>
+                    )}
+                  <button
+                    type="button"
+                    disabled={!hasActiveProgramFilters}
+                    onClick={() => {
+                      setProgramFilters({ ...DEFAULT_PROGRAM_FILTERS });
+                      setPage(1);
+                    }}
+                    title="Reset all active filters"
+                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-100 hover:border-slate-300 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Reset Filters</span>
+                  </button>
                 </div>
-              )}
+              ) : null}
             </div>
 
             {activeTab === 'findings' && programFilters.issueCategories.length > 0 && (

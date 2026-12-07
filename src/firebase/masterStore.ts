@@ -282,6 +282,10 @@ export async function loadQcSettingsFromFirestore(uid: string): Promise<QcSettin
     return {
       singleAppearanceThreshold: Number(raw.singleAppearanceThreshold ?? DEFAULT_QC_SETTINGS.singleAppearanceThreshold),
       lowQuantityThreshold: Number(raw.lowQuantityThreshold ?? DEFAULT_QC_SETTINGS.lowQuantityThreshold),
+      tvcDurationToleranceSec: Math.max(
+        0,
+        Number(raw.tvcDurationToleranceSec ?? DEFAULT_QC_SETTINGS.tvcDurationToleranceSec)
+      ),
       nonTvcDurationToleranceSec: Number(raw.nonTvcDurationToleranceSec ?? DEFAULT_QC_SETTINGS.nonTvcDurationToleranceSec),
       duplicateToleranceSec: Number(raw.duplicateToleranceSec ?? DEFAULT_QC_SETTINGS.duplicateToleranceSec),
       matchingMode: raw.matchingMode === 'strict_exact_case_sensitive' ? 'strict_exact_case_sensitive' : 'strict_exact',
@@ -313,12 +317,62 @@ export async function saveQcSettingsToFirestore(uid: string, settings: QcSetting
       ownerId: uid,
       singleAppearanceThreshold: settings.singleAppearanceThreshold,
       lowQuantityThreshold: settings.lowQuantityThreshold,
+      tvcDurationToleranceSec: Math.max(0, Math.min(600, Number(settings.tvcDurationToleranceSec ?? 0))),
       nonTvcDurationToleranceSec: settings.nonTvcDurationToleranceSec,
       duplicateToleranceSec: settings.duplicateToleranceSec,
       matchingMode: settings.matchingMode,
       fuzzySensitivity: settings.fuzzySensitivity,
       severityOverrides: settings.severityOverrides,
       programConfig: settings.programConfig,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export interface TeamPasscodeHashRecord {
+  salt: string;
+  hash: string;
+  updatedAt: string;
+}
+
+export async function loadTeamPasscodeHashFromFirestore(
+  uid: string
+): Promise<TeamPasscodeHashRecord | null> {
+  const path = `users/${uid}/teamAccess/passcode`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'teamAccess', 'passcode'));
+    if (!snap.exists()) return null;
+    const raw = snap.data();
+    if (
+      typeof raw.salt === 'string' &&
+      typeof raw.hash === 'string' &&
+      typeof raw.passcodeUpdatedAt === 'string'
+    ) {
+      return {
+        salt: raw.salt,
+        hash: raw.hash,
+        updatedAt: raw.passcodeUpdatedAt,
+      };
+    }
+    return null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveTeamPasscodeHashToFirestore(
+  uid: string,
+  record: TeamPasscodeHashRecord
+): Promise<void> {
+  const path = `users/${uid}/teamAccess/passcode`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'teamAccess', 'passcode'), {
+      ownerId: uid,
+      salt: record.salt,
+      hash: record.hash,
+      passcodeUpdatedAt: record.updatedAt,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

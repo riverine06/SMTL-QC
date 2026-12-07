@@ -110,6 +110,35 @@ export function formatSecondsToHms(totalSeconds: number | null): string {
   return `${sign}${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+export function computeEndTimeFromStartAndDuration(
+  telecastSeconds: number | null,
+  durationSec: number | null
+): string {
+  if (
+    telecastSeconds === null ||
+    durationSec === null ||
+    !Number.isFinite(telecastSeconds) ||
+    !Number.isFinite(durationSec) ||
+    durationSec < 0
+  ) {
+    return '';
+  }
+  const endSeconds = (((Math.round(telecastSeconds) + Math.round(durationSec)) % 86400) + 86400) % 86400;
+  return formatSecondsToHms(endSeconds);
+}
+
+export function computeEndTimeFromTimeString(
+  telecastTime: string,
+  durationSec: number | null
+): string {
+  if (!telecastTime || durationSec === null || !Number.isFinite(durationSec) || durationSec < 0) {
+    return '';
+  }
+  const parsed = normalizeTimeValue(telecastTime);
+  if (!parsed.valid || parsed.secondsFromMidnight === null) return '';
+  return computeEndTimeFromStartAndDuration(parsed.secondsFromMidnight, durationSec);
+}
+
 export function excelSerialToDateParts(serial: number): { year: number; month: number; day: number } {
   // Excel epoch starts 1899-12-30 accounting for the 1900 leap year bug
   const utcDays = Math.floor(serial) - 25569;

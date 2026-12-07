@@ -15,6 +15,9 @@ test('Firestore rules enforce Eight Pillars invariants', () => {
   assert.match(rulesSource, /isValidMasterChunk\(incoming\(\), userId\)/);
   assert.match(rulesSource, /isValidMasterFileChunk\(incoming\(\), userId\)/);
   assert.match(rulesSource, /isValidQcSettings\(incoming\(\), userId\)/);
+  assert.match(rulesSource, /tvcDurationToleranceSec/);
+  assert.match(rulesSource, /isValidTeamPasscode\(incoming\(\), userId\)/);
+  assert.match(rulesSource, /isOwnerAdmin\(\)/);
   assert.match(rulesSource, /affectedKeys\(\)\.hasOnly\(/);
   assert.match(rulesSource, /incoming\(\)\.createdAt == request\.time/);
   assert.match(rulesSource, /incoming\(\)\.updatedAt == request\.time/);

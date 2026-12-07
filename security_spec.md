@@ -7,6 +7,7 @@
 3. **Strict Schema Enforcement**: Every `create` and `update` validates exact required and allowed keys (`keys().hasAll(...) && keys().hasOnly(...)`) plus strict string length bounds, numeric ranges, and regex ID guards (`^[a-zA-Z0-9_\-]+$`).
 4. **Immutable Ownership & Temporal Integrity**: `ownerId` and `createdAt` cannot be modified after creation; `createdAt`/`updatedAt` must equal `request.time`.
 5. **Bounded Arrays & Payloads**: `masterChunks.records` is bounded to `1..450` map entries; `masterFileChunks.dataBase64` is bounded to `<= 700,000` chars so documents remain safely below Firestore's 1 MiB ceiling.
+6. **Owner-Only Team Password Metadata**: `/users/{userId}/teamAccess/passcode` stores only a salted scrypt hash (`salt` 32 hex chars, `hash` 128 hex chars) and is readable/writable strictly by the verified owner Gmail (`isOwner(userId) && isOwnerAdmin()`).
 
 ## 2. Dirty Dozen Adversarial Payloads (Must Return `PERMISSION_DENIED`)
 

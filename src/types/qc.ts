@@ -55,6 +55,7 @@ export const DEFAULT_PROGRAM_QC_CONFIG: ProgramQcConfig = {
 export interface QcSettings {
   singleAppearanceThreshold: number;
   lowQuantityThreshold: number;
+  tvcDurationToleranceSec: number;
   nonTvcDurationToleranceSec: number;
   duplicateToleranceSec: number;
   matchingMode: MatchingMode;
@@ -66,6 +67,7 @@ export interface QcSettings {
 export const DEFAULT_QC_SETTINGS: QcSettings = {
   singleAppearanceThreshold: 1,
   lowQuantityThreshold: 2,
+  tvcDurationToleranceSec: 0,
   nonTvcDurationToleranceSec: 2,
   duplicateToleranceSec: 0,
   matchingMode: 'strict_exact',
@@ -196,6 +198,7 @@ export interface QcFinding {
   channelName: string;
   adDate: string;
   telecastTime: string;
+  endTime?: string;
   programName?: string;
   masterAdType: string;
   loggedAdType: string;

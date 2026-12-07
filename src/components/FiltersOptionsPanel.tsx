@@ -669,6 +669,25 @@ export function FiltersOptionsPanel({ onCloseMobile }: { onCloseMobile?: () => v
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
+              TVC Duration Tolerance (seconds)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={600}
+              value={draftSettings.tvcDurationToleranceSec}
+              onChange={(e) =>
+                setDraftSettings({
+                  ...draftSettings,
+                  tvcDurationToleranceSec: Math.max(0, Number(e.target.value) || 0),
+                })
+              }
+              className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-200 rounded"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
               Non-TVC Duration Tolerance (seconds)
             </label>
             <input
@@ -852,7 +871,9 @@ export function FiltersOptionsPanel({ onCloseMobile }: { onCloseMobile?: () => v
         <div className="space-y-1">
           <p className="font-semibold text-slate-800">Active QC Thresholds</p>
           <p>Matching: Strict Normalized Exact</p>
-          <p>TVC Tolerance: 0s (Strict)</p>
+          <p className="font-mono">
+            TVC Tolerance: {settings.tvcDurationToleranceSec === 0 ? '0s (Strict)' : `±${settings.tvcDurationToleranceSec}s`}
+          </p>
           <p className="font-mono">Non-TVC Tolerance: ±{settings.nonTvcDurationToleranceSec}s</p>
           <p className="font-mono">Low Quantity: ≤ {settings.lowQuantityThreshold} spots</p>
           <p className="font-mono">Duplicate Window: ≤ {settings.duplicateToleranceSec}s</p>

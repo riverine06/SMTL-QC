@@ -31,6 +31,12 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == userId;
     }
 
+    function isOwnerAdmin() {
+      return isVerified()
+        && request.auth.token.email == 'abfaisal006@gmail.com'
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
@@ -159,8 +165,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'singleAppearanceThreshold', 'lowQuantityThreshold',
-          'nonTvcDurationToleranceSec', 'duplicateToleranceSec', 'matchingMode',
-          'fuzzySensitivity', 'severityOverrides', 'programConfig', 'updatedAt'
+          'tvcDurationToleranceSec', 'nonTvcDurationToleranceSec', 'duplicateToleranceSec',
+          'matchingMode', 'fuzzySensitivity', 'severityOverrides', 'programConfig', 'updatedAt'
         ])
         && data.ownerId is string
         && data.ownerId == userId
@@ -172,6 +178,7 @@ service cloud.firestore {
         && data.lowQuantityThreshold is number
         && data.lowQuantityThreshold >= 1
         && data.lowQuantityThreshold <= 50
+        && (!('tvcDurationToleranceSec' in data) || (data.tvcDurationToleranceSec is number && data.tvcDurationToleranceSec >= 0 && data.tvcDurationToleranceSec <= 600))
         && data.nonTvcDurationToleranceSec is number
         && data.nonTvcDurationToleranceSec >= 0
         && data.nonTvcDurationToleranceSec <= 600
@@ -186,6 +193,26 @@ service cloud.firestore {
         && data.severityOverrides is map
         && data.severityOverrides.size() <= 20
         && (!('programConfig' in data) || (data.programConfig is map && data.programConfig.size() <= 10))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamPasscode(data, userId) {
+      return data.keys().hasAll(['ownerId', 'salt', 'hash', 'passcodeUpdatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'salt', 'hash', 'passcodeUpdatedAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.salt is string
+        && data.salt.size() == 32
+        && data.salt.matches('^[0-9a-fA-F]{32}$')
+        && data.hash is string
+        && data.hash.size() == 128
+        && data.hash.matches('^[0-9a-fA-F]{128}$')
+        && data.passcodeUpdatedAt is string
+        && data.passcodeUpdatedAt.size() >= 10
+        && data.passcodeUpdatedAt.size() <= 64
         && data.updatedAt is timestamp;
     }
 
@@ -274,10 +301,34 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'singleAppearanceThreshold', 'lowQuantityThreshold',
-            'nonTvcDurationToleranceSec', 'duplicateToleranceSec',
+            'tvcDurationToleranceSec', 'nonTvcDurationToleranceSec', 'duplicateToleranceSec',
             'matchingMode', 'fuzzySensitivity', 'severityOverrides', 'programConfig', 'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(settingId) && isOwner(userId) && settingId == 'qcConfig';
+      }
+
+      match /teamAccess/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isOwnerAdmin() && docId == 'passcode';
+        allow list: if isValidId(userId) && isOwner(userId) && isOwnerAdmin() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'passcode'
+          && isOwner(userId)
+          && isOwnerAdmin()
+          && isValidTeamPasscode(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'passcode'
+          && isOwner(userId)
+          && isOwnerAdmin()
+          && isValidTeamPasscode(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'salt', 'hash', 'passcodeUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isOwnerAdmin() && docId == 'passcode';
       }
     }
   }

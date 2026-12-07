@@ -189,6 +189,9 @@
         "lowQuantityThreshold": {
           "type": "number"
         },
+        "tvcDurationToleranceSec": {
+          "type": "number"
+        },
         "nonTvcDurationToleranceSec": {
           "type": "number"
         },
@@ -224,6 +227,41 @@
         "severityOverrides",
         "updatedAt"
       ]
+    },
+    "TeamPasscodeHash": {
+      "title": "TeamPasscodeHash",
+      "description": "Salted scrypt hash metadata for the Gmail-owner-managed team password.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "salt": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[0-9a-fA-F]{32}$"
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 128,
+          "maxLength": 128,
+          "pattern": "^[0-9a-fA-F]{128}$"
+        },
+        "passcodeUpdatedAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "salt", "hash", "passcodeUpdatedAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -246,6 +284,10 @@
     "/users/{userId}/settings/{settingId}": {
       "schema": { "$ref": "#/entities/QcSettings" },
       "description": "User QC thresholds, tolerances, and severity configuration."
+    },
+    "/users/{userId}/teamAccess/{docId}": {
+      "schema": { "$ref": "#/entities/TeamPasscodeHash" },
+      "description": "Owner-managed salted team password hash for cross-instance persistence."
     }
   }
 }

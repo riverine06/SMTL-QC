@@ -9,6 +9,7 @@ import type {
   ProgramQcSummary,
   QcFinding,
 } from '../types/qc';
+import { computeEndTimeFromTimeString } from './normalize';
 import { filterFindingsList } from './qcEngine';
 
 function styleHeaderRow(row: ExcelJS.Row) {
@@ -55,6 +56,7 @@ function addFindingsWorksheet(
     { header: 'Check Status', key: 'reviewStatus', width: 15 },
     { header: 'Ad_Date', key: 'adDate', width: 13 },
     { header: 'Telecast_Time', key: 'telecastTime', width: 14 },
+    { header: 'End_Time', key: 'endTime', width: 14 },
     { header: 'Channel Name', key: 'channelName', width: 18 },
     { header: 'Program_Name', key: 'programName', width: 26 },
     { header: 'Company', key: 'company', width: 20 },
@@ -84,6 +86,7 @@ function addFindingsWorksheet(
       reviewStatus: f.reviewStatus,
       adDate: f.adDate,
       telecastTime: f.telecastTime,
+      endTime: f.endTime || computeEndTimeFromTimeString(f.telecastTime, f.actualDurationSec) || '—',
       channelName: f.channelName,
       programName: f.programName || '—',
       company: f.company,
@@ -120,7 +123,7 @@ function addFindingsWorksheet(
 
   sheet.autoFilter = {
     from: 'A1',
-    to: `W${Math.max(1, findings.length + 1)}`,
+    to: `X${Math.max(1, findings.length + 1)}`,
   };
 }
 

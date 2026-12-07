@@ -22,6 +22,7 @@ import {
   BLANK_COMPANY_OPTION,
   buildPrimaryKey,
   buildSecondaryKey,
+  computeEndTimeFromStartAndDuration,
   extractExpectedDurationFromAdName,
   formatSecondsToHms,
   isBlankCompanyValue,
@@ -327,6 +328,7 @@ export function runQcValidationEngine(
           channelName: d.channelName || '(Missing Channel)',
           adDate: d.adDate,
           telecastTime: d.telecastTime,
+          endTime: computeEndTimeFromStartAndDuration(d.telecastSeconds, d.durationSec),
           programName: d.programName,
           masterAdType: 'Pending Master',
           loggedAdType: d.adType || '—',
@@ -353,8 +355,9 @@ export function runQcValidationEngine(
         const absDiff = Math.abs(signedDiff);
         const diffFormatted = formatSignedDiffSeconds(signedDiff);
         const loggedIsTvc = isTvcType(d.adType);
+        const tvcTolerance = Math.max(0, Number(settings.tvcDurationToleranceSec ?? 0));
 
-        if (loggedIsTvc && absDiff >= 1) {
+        if (loggedIsTvc && absDiff > tvcTolerance) {
           findings.push({
             id: `f_${findingSeq++}`,
             dailyRecordId: d.id,
@@ -364,6 +367,7 @@ export function runQcValidationEngine(
             channelName: d.channelName,
             adDate: d.adDate,
             telecastTime: d.telecastTime,
+            endTime: computeEndTimeFromStartAndDuration(d.telecastSeconds, d.durationSec),
             programName: d.programName,
             masterAdType: 'Pending Master',
             loggedAdType: d.adType || '—',
@@ -377,7 +381,7 @@ export function runQcValidationEngine(
             issueCategory: 'TVC Duration Mismatch',
             severity: settings.severityOverrides.tvcDuration,
             reviewStatus: 'Pending',
-            explanation: `Expected duration ${adNameExpectedSec}s extracted from Ad_Name "${d.adName}", but logged duration is ${d.durationSec}s (deviation of ${absDiff}s).`,
+            explanation: `Expected duration ${adNameExpectedSec}s extracted from Ad_Name "${d.adName}", logged ${d.durationSec}s (deviation of ${absDiff}s exceeds TVC tolerance of ${tvcTolerance}s).`,
             expectedValue: `${adNameExpectedSec}s`,
             actualValue: `${d.durationSec}s`,
             sourceFile: d.sourceFile,
@@ -395,6 +399,7 @@ export function runQcValidationEngine(
             channelName: d.channelName,
             adDate: d.adDate,
             telecastTime: d.telecastTime,
+            endTime: computeEndTimeFromStartAndDuration(d.telecastSeconds, d.durationSec),
             programName: d.programName,
             masterAdType: 'Pending Master',
             loggedAdType: d.adType || '—',
@@ -451,6 +456,7 @@ export function runQcValidationEngine(
         channelName: d.channelName || '(Missing Channel)',
         adDate: d.adDate,
         telecastTime: d.telecastTime,
+        endTime: computeEndTimeFromStartAndDuration(d.telecastSeconds, d.durationSec),
         programName: d.programName,
         masterAdType: 'Unmatched',
         loggedAdType: d.adType || '—',
@@ -491,6 +497,7 @@ export function runQcValidationEngine(
         channelName: d.channelName,
         adDate: d.adDate,
         telecastTime: d.telecastTime,
+        endTime: computeEndTimeFromStartAndDuration(d.telecastSeconds, d.durationSec),
         programName: d.programName,
         masterAdType: master.adType,
         loggedAdType: d.adType,
@@ -534,6 +541,7 @@ export function runQcValidationEngine(
         channelName: d.channelName,
         adDate: d.adDate,
         telecastTime: d.telecastTime,
+        endTime: computeEndTimeFromStartAndDuration(d.telecastSeconds, d.durationSec),
         programName: d.programName,
         masterAdType: master.adType,
         loggedAdType: d.adType,
@@ -573,6 +581,7 @@ export function runQcValidationEngine(
         channelName: d.channelName,
         adDate: d.adDate,
         telecastTime: d.telecastTime,
+        endTime: computeEndTimeFromStartAndDuration(d.telecastSeconds, d.durationSec),
         programName: d.programName,
         masterAdType: master.adType,
         loggedAdType: d.adType,
@@ -600,7 +609,8 @@ export function runQcValidationEngine(
       const diffFormatted = `${signedDiff >= 0 ? '+' : ''}${signedDiff}s`;
 
       if (masterIsTvc) {
-        if (absDiff >= 1) {
+        const tvcTolerance = Math.max(0, Number(settings.tvcDurationToleranceSec ?? 0));
+        if (absDiff > tvcTolerance) {
           findings.push({
             id: `f_${findingSeq++}`,
             dailyRecordId: d.id,
@@ -610,6 +620,7 @@ export function runQcValidationEngine(
             channelName: d.channelName,
             adDate: d.adDate,
             telecastTime: d.telecastTime,
+            endTime: computeEndTimeFromStartAndDuration(d.telecastSeconds, d.durationSec),
             programName: d.programName,
             masterAdType: master.adType,
             loggedAdType: d.adType,
@@ -623,7 +634,7 @@ export function runQcValidationEngine(
             issueCategory: 'TVC Duration Mismatch',
             severity: settings.severityOverrides.tvcDuration,
             reviewStatus: 'Pending',
-            explanation: `Master Ad_Type is TVC (strict 0s tolerance). Expected ${master.durationSec}s (${master.durationFormatted}), logged ${d.durationSec}s (${d.durationFormatted}) — deviation of ${absDiff}s.${masterTypeNorm !== dailyTypeNorm ? ` Note: Daily report logged type as "${d.adType}", but strict TVC rules still apply from Master.` : ''}`,
+            explanation: `Master Ad_Type is TVC (${tvcTolerance}s tolerance). Expected ${master.durationSec}s (${master.durationFormatted}), logged ${d.durationSec}s (${d.durationFormatted}) — deviation of ${absDiff}s.${masterTypeNorm !== dailyTypeNorm ? ` Note: Daily report logged type as "${d.adType}", but TVC rules still apply from Master.` : ''}`,
             expectedValue: `${master.durationFormatted} (${master.durationSec}s)`,
             actualValue: `${d.durationFormatted} (${d.durationSec}s)`,
             sourceFile: d.sourceFile,
@@ -642,6 +653,7 @@ export function runQcValidationEngine(
           channelName: d.channelName,
           adDate: d.adDate,
           telecastTime: d.telecastTime,
+          endTime: computeEndTimeFromStartAndDuration(d.telecastSeconds, d.durationSec),
           programName: d.programName,
           masterAdType: master.adType,
           loggedAdType: d.adType,
@@ -755,6 +767,7 @@ export function runQcValidationEngine(
       channelName: rep.channelName,
       adDate: rep.adDate,
       telecastTime: rep.telecastTime,
+      endTime: computeEndTimeFromStartAndDuration(rep.telecastSeconds, rep.durationSec),
       programName: rep.programName,
       masterAdType: master?.adType ?? (hasMaster ? 'Unmatched' : 'Pending Master'),
       loggedAdType: rep.adType,
@@ -821,6 +834,7 @@ export function runQcValidationEngine(
           channelName: b.channelName,
           adDate: b.adDate,
           telecastTime: b.telecastTime,
+          endTime: computeEndTimeFromStartAndDuration(b.telecastSeconds, b.durationSec),
           programName: b.programName,
           masterAdType: master?.adType ?? (hasMaster ? 'Unmatched' : 'Pending Master'),
           loggedAdType: b.adType,

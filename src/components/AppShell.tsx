@@ -320,7 +320,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="text-xs font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded p-2.5">
               {user
                 ? 'Your active Master Advertisement Excel dataset and metadata in Firestore will NOT be deleted.'
-                : 'Your session Master Advertisement dataset (if loaded) will be preserved.'}
+                : 'Your saved Master Advertisement dataset will be preserved.'}
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button

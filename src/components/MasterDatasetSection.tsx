@@ -141,7 +141,7 @@ export function MasterDatasetSection() {
           <p className="text-xs text-slate-500">
             {user
               ? 'Permanent reference workbook stored in Cloud Firestore across sessions and reloads.'
-              : 'Session reference workbook loaded in memory for your active passcode session.'}
+              : 'Permanent reference workbook saved persistently in this browser across reloads.'}
           </p>
         </div>
 
@@ -232,7 +232,7 @@ export function MasterDatasetSection() {
                   {isSaving
                     ? user
                       ? 'Saving to Firestore...'
-                      : 'Loading Master dataset...'
+                      : 'Saving Master dataset...'
                     : pendingUpload.isReplacement
                       ? 'Confirm & Replace Master'
                       : 'Confirm & Activate Master'}
@@ -331,7 +331,7 @@ export function MasterDatasetSection() {
             <p className="text-xs text-slate-500 max-w-lg mx-auto">
               {user
                 ? 'Upload your permanent reference Master Excel sheet once. It will remain available across sessions for Daily QC checks.'
-                : 'Upload a reference Master Excel sheet to validate Daily TV Monitoring logs during this passcode session.'}
+                : 'Upload your reference Master Excel sheet once. It stays saved persistently in this browser across page refreshes.'}
             </p>
           </div>
           <p className="text-[11px] font-mono text-slate-500 max-w-2xl mx-auto">

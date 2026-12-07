@@ -122,8 +122,10 @@ export function QcAnalysisPage() {
             </span>
           </div>
           <div className="px-4 py-2.5 flex items-center justify-between">
-            <span className="font-medium text-slate-800">TVC Duration Rule (Master-Governed)</span>
-            <span className="font-mono text-slate-600">0s exact tolerance (Critical)</span>
+            <span className="font-medium text-slate-800">TVC Duration Tolerance (Master-Governed)</span>
+            <span className="font-mono text-slate-600">
+              ±{settings.tvcDurationToleranceSec}s ({settings.severityOverrides.tvcDuration})
+            </span>
           </div>
           <div className="px-4 py-2.5 flex items-center justify-between">
             <span className="font-medium text-slate-800">Non-TVC Duration Tolerance</span>
